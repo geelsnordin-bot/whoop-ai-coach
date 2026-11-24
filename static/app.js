@@ -1,0 +1,410 @@
+// My WHOOP AI Coach – dashboard (vanilla JS, no build step)
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const state = { status: null, date: null, range: 30, charts: {} };
+const ZONE = { green: "good", yellow: "warn", red: "bad" };
+const ZONE_LABEL = { green: "Green", yellow: "Yellow", red: "Red" };
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
+  return data;
+}
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => (t.hidden = true), 3500);
+}
+
+const fmtSleep = (h) => (h == null ? "–" : `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`);
+const fmtDate = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) =>
+  new Date(iso + "T12:00:00").toLocaleDateString("en-GB", opts);
+const addDays = (iso, n) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const zoneOf = (r) => (r == null ? null : r >= 67 ? "green" : r >= 34 ? "yellow" : "red");
+const typeLabel = (t) => (t === "gym (heavy)" ? "gym+" : t === "free" ? "–" : t);
+const typeClass = (t) => "t-" + String(t).split(" ")[0];
+
+// ---------- tabs ----------
+function showTab() {
+  const [name, query] = (location.hash.slice(1) || "today").split("?");
+  const tab = $("#tab-" + name) ? name : "today";
+  $$(".tab").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
+  $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
+  const params = new URLSearchParams(query || "");
+  if (params.get("whoop_error")) toast("WHOOP: " + params.get("whoop_error"));
+  if (params.get("synced")) toast("WHOOP data synced");
+  if (tab === "today") loadDay();
+  if (tab === "trends") loadTrends();
+  if (tab === "workouts") loadWorkouts();
+  if (tab === "plans") loadPlans();
+  if (tab === "settings") loadSettings();
+}
+
+// ---------- status ----------
+async function loadStatus() {
+  state.status = await api("/api/status");
+  const b = $("#mode-badge");
+  b.textContent = state.status.mode === "whoop" ? "● WHOOP live" : "Demo data";
+  b.classList.toggle("live", state.status.mode === "whoop");
+  if (!state.date) state.date = state.status.latest_date || state.status.today;
+}
+
+// ---------- today ----------
+async function loadDay() {
+  const date = state.date;
+  $("#day-picker").value = date;
+  $("#next-day").disabled = date >= state.status.latest_date;
+  const d = await api("/api/day/" + date);
+  const day = d.day;
+  const isLatest = date === state.status.latest_date;
+  $("#day-title").textContent = fmtDate(date, { weekday: "long", day: "numeric", month: "long" });
+  const sub = [];
+  if (isLatest) sub.push("latest");
+  if (day.yesterday.type === "match") sub.push("day after match");
+  else if (day.type !== "rest") sub.push(typeLabel(day.type) + " day");
+  $("#day-sub").textContent = sub.join(" · ");
+
+  const z = day.zone;
+  $("#v-recovery").textContent = day.recovery ?? "–";
+  $("#kpi-recovery").className = "kpi kpi-hero " + (ZONE[z] || "");
+  const chip = $("#zone-chip");
+  chip.className = "chip " + (ZONE[z] || "");
+  chip.textContent = z ? ZONE_LABEL[z] : "no data";
+  $("#v-strain").textContent = day.yesterday.strain ?? "–";
+  $("#l-strain").textContent = day.yesterday.type === "match" ? "Match strain" : "Strain yesterday";
+  $("#v-sleep").textContent = fmtSleep(day.sleep_hours);
+  const dh = day.hrv_vs_baseline;
+  $("#v-hrv").textContent = dh == null ? "–" : (dh > 0 ? "+" : dh < 0 ? "−" : "") + Math.abs(Math.round(dh)) + " ms";
+  const base = day.baseline_14d;
+  $("#baseline-line").textContent =
+    base.recovery != null ? `14-day average: recovery ${Math.round(base.recovery)}% · HRV ${Math.round(base.hrv)} ms · sleep ${fmtSleep(base.sleep_hours)}` : "";
+
+  $("#week-past").innerHTML = d.week
+    .map((w) => {
+      const zz = ZONE[zoneOf(w.recovery)];
+      return `<div class="wd clickable ${w.date === date ? "sel" : ""}" data-date="${w.date}" title="${esc(w.date)}">
+        <b>${w.weekday}</b><span class="t ${typeClass(w.type)}">${esc(typeLabel(w.type))}</span>
+        <span class="r">${w.recovery != null ? `<i class="rdot ${zz}"></i>${w.recovery}` : "–"}</span></div>`;
+    })
+    .join("");
+  $$("#week-past .wd").forEach((el) => (el.onclick = () => setDate(el.dataset.date)));
+  $("#week-next").innerHTML = d.upcoming
+    .map((u) => `<div class="wd"><b>${u.weekday}</b><span class="t ${typeClass(u.fixed)}">${esc(typeLabel(u.fixed))}</span>
+      <span class="r">${fmtDate(u.date, { day: "numeric" })}</span></div>`)
+    .join("");
+
+  renderPlan(d.plan, d.data_gaps);
+  renderSimilar(d.similar_days);
+  renderHardDays(d.after_hard_days);
+  $("#day-note").value = day.note || "";
+}
+
+function setDate(date) {
+  if (state.status.latest_date && date > state.status.latest_date) return;
+  state.date = date;
+  loadDay();
+}
+
+function renderSimilar(sims) {
+  if (!sims.length) {
+    $("#similar").innerHTML = `<p class="muted small">Not enough history to compare this day yet.</p>`;
+    return;
+  }
+  $("#similar").innerHTML = `<div class="table-wrap"><table>
+    <tr><th>Day</th><th>Rec.</th><th>Then did</th><th>Next morning</th><th>Day after</th></tr>
+    ${sims
+      .map((s) => `<tr><td>${fmtDate(s.date, { day: "numeric", month: "short" })}
+        <div class="muted small">after <span class="${typeClass(s.yesterday_type)}">${esc(typeLabel(s.yesterday_type))}</span> ${s.yesterday_strain}</div></td>
+        <td>${s.recovery}%</td>
+        <td><span class="${typeClass(s.what_i_did)}">${esc(typeLabel(s.what_i_did))}</span></td>
+        <td>${recCell(s.next_day_recovery)} <span class="muted small ${typeClass(s.next_day_type)}">${esc(typeLabel(s.next_day_type))}</span></td>
+        <td>${recCell(s.recovery_2_days_later)}</td></tr>`)
+      .join("")}
+  </table></div><p class="muted small">gym+ = heavy gym (day strain ≥ 13).</p>`;
+}
+
+const recCell = (r) => (r == null ? "–" : `<i class="rdot ${ZONE[zoneOf(r)]}"></i>${Math.round(r)}%`);
+
+function renderHardDays(h) {
+  const block = (title, g) =>
+    `<h3 class="small">${title}</h3><div class="table-wrap"><table><tr><th>I did</th><th>Times</th><th>Recovery next morning</th><th>Red</th></tr>
+    ${Object.entries(g)
+      .map(([k, v]) => `<tr><td class="${typeClass(k)}">${esc(typeLabel(k))}</td><td>${v.times}</td><td>${recCell(v.avg_recovery_next_morning)} avg</td><td>${v.red_mornings}</td></tr>`)
+      .join("")}</table></div>`;
+  $("#hard-days").innerHTML =
+    `<p class="muted small">Based on your last ${h.hard_days_counted} days with strain ≥ 17.</p>` +
+    block("1 day after", h["1_day_after"]) + block("2 days after", h["2_days_after"]);
+}
+
+function renderPlan(plan, gaps) {
+  const body = $("#coach-body");
+  $("#ask-coach").textContent = plan ? "New plan" : "Make my plan";
+  if (!plan) {
+    body.className = "muted";
+    body.innerHTML = "Ask the coach for a plan based on this day and your own similar days." +
+      (gaps && gaps.length ? `<div class="gaps"><b>Data gaps</b><ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "");
+    return;
+  }
+  body.className = "";
+  body.innerHTML = planHtml(plan) + feedbackHtml(plan);
+  wireFeedback(body, plan);
+}
+
+function planHtml(plan) {
+  const days = plan.plan
+    .map((p) => {
+      let what = "";
+      if (p.exercises && p.exercises.length)
+        what += `<ul>${p.exercises.map((e) => `<li>${esc(e.name)} ${e.sets}×${esc(e.reps)}${e.load ? ` <span class="muted">(${esc(e.load)})</span>` : ""}</li>`).join("")}</ul>`;
+      if (p.run)
+        what += `<div>${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>`;
+      return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
+        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div></div></div>`;
+    })
+    .join("");
+  const gaps = plan.data_gaps && plan.data_gaps.length
+    ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
+  return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
+    <p class="insight">${esc(plan.insight)}</p>${days}${gaps}
+    <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
+}
+
+function feedbackHtml(plan) {
+  return `<div class="feedback">
+    <button class="btn ${plan.rating === 1 ? "on" : ""}" data-rate="1">👍 Useful</button>
+    <button class="btn ${plan.rating === -1 ? "on" : ""}" data-rate="-1">👎 Wrong</button>
+    <input type="text" class="fb-text" placeholder="What was wrong? (logged for weekly fixes)" value="${esc(plan.feedback || "")}">
+    <button class="btn fb-save">Save</button></div>`;
+}
+
+function wireFeedback(root, plan) {
+  $$("[data-rate]", root).forEach((b) => (b.onclick = async () => {
+    const p = await api(`/api/plans/${plan.id}`, { method: "PATCH", body: { rating: +b.dataset.rate } });
+    $$("[data-rate]", root).forEach((x) => x.classList.toggle("on", +x.dataset.rate === p.rating));
+    toast("Thanks, logged");
+  }));
+  $(".fb-save", root).onclick = async () => {
+    await api(`/api/plans/${plan.id}`, { method: "PATCH", body: { feedback: $(".fb-text", root).value } });
+    toast("Feedback saved");
+  };
+}
+
+async function askCoach() {
+  const btn = $("#ask-coach");
+  btn.disabled = true;
+  $("#coach-body").className = "muted";
+  $("#coach-body").innerHTML = `<span class="spinner"></span>Comparing this day with your past weeks and writing your plan…`;
+  try {
+    const plan = await api("/api/coach", { method: "POST", body: { date: state.date } });
+    renderPlan(plan);
+  } catch (e) {
+    $("#coach-body").innerHTML = `<div class="gaps"><b>The coach could not answer.</b><br>${esc(e.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---------- trends ----------
+function css(v) {
+  return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+}
+
+async function loadTrends() {
+  if (!window.Chart) {
+    $("#trend-table").innerHTML = "<p class='muted'>Charts could not load.</p>";
+  }
+  const rows = await api(`/api/days?n=${state.range}`);
+  const labels = rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" }));
+  const zoneColor = (r) => ({ green: css("--good"), yellow: css("--warn"), red: css("--bad") }[zoneOf(r)] || css("--muted"));
+  const grid = css("--border"), ink = css("--text-2"), blue = css("--accent"), surface = css("--surface");
+
+  const base = (extra = {}) => ({
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: { legend: { display: false }, tooltip: { displayColors: false, ...extra.tooltip } },
+    scales: {
+      x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkipPadding: 12 } },
+      y: { grid: { color: grid }, border: { display: false }, ticks: { color: ink, maxTicksLimit: 5 }, ...extra.y },
+    },
+  });
+  const make = (id, cfg) => {
+    if (!window.Chart) return;
+    state.charts[id]?.destroy();
+    state.charts[id] = new Chart($("#" + id), cfg);
+  };
+  const extraInfo = (i) => {
+    const r = rows[i];
+    return [`Did: ${typeLabel(r.type)}`];
+  };
+  make("c-recovery", {
+    type: "bar",
+    data: { labels, datasets: [{ data: rows.map((r) => r.recovery), backgroundColor: rows.map((r) => zoneColor(r.recovery)), borderRadius: 4, borderSkipped: "start", maxBarThickness: 18, borderColor: surface, borderWidth: { left: 1, right: 1 } }] },
+    options: base({ y: { min: 0, max: 100 }, tooltip: { callbacks: { label: (c) => `Recovery ${c.raw}% (${ZONE_LABEL[zoneOf(c.raw)] || "–"})`, afterLabel: (c) => extraInfo(c.dataIndex) } } }),
+  });
+  make("c-hrv", {
+    type: "line",
+    data: { labels, datasets: [{ data: rows.map((r) => r.hrv), borderColor: blue, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.3 }] },
+    options: base({ tooltip: { callbacks: { label: (c) => `HRV ${c.raw} ms` } } }),
+  });
+  make("c-strain", {
+    type: "bar",
+    data: { labels, datasets: [{ data: rows.map((r) => r.strain), backgroundColor: blue, borderRadius: 4, borderSkipped: "start", maxBarThickness: 18 }] },
+    options: base({ y: { min: 0, max: 21 }, tooltip: { callbacks: { label: (c) => `Strain ${c.raw}`, afterLabel: (c) => extraInfo(c.dataIndex) } } }),
+  });
+  make("c-sleep", {
+    type: "line",
+    data: { labels, datasets: [{ data: rows.map((r) => r.sleep_hours), borderColor: blue, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, tension: 0.3 }] },
+    options: base({ y: { suggestedMin: 4, suggestedMax: 9 }, tooltip: { callbacks: { label: (c) => `Sleep ${fmtSleep(c.raw)}` } } }),
+  });
+  $("#trend-table").innerHTML = `<table><tr><th>Date</th><th>Recovery</th><th>HRV</th><th>Strain</th><th>Sleep</th><th>Did</th></tr>
+    ${rows.slice().reverse().map((r) => `<tr><td>${fmtDate(r.date)}</td><td>${recCell(r.recovery)}</td><td>${r.hrv ?? "–"}</td><td>${r.strain ?? "–"}</td><td>${fmtSleep(r.sleep_hours)}</td><td class="${typeClass(r.type)}">${esc(typeLabel(r.type))}</td></tr>`).join("")}</table>`;
+}
+
+// ---------- sessions ----------
+async function loadWorkouts() {
+  const ws = await api("/api/workouts");
+  if (!ws.length) {
+    $("#workout-list").innerHTML = `<p class="muted">No sessions yet.</p>`;
+    return;
+  }
+  $("#workout-list").innerHTML = ws
+    .map((w) => `<div class="card workout" data-id="${esc(w.id)}">
+      <div><b>${fmtDate(w.date)}</b> · ${esc(w.sport_name || "Workout")}
+        <div class="meta">Strain ${w.strain ?? "–"}${w.avg_hr ? ` · avg HR ${Math.round(w.avg_hr)}` : ""}${w.distance_m ? ` · ${(w.distance_m / 1000).toFixed(1)} km` : ""}</div></div>
+      <select aria-label="Tag">${["rugby", "match", "gym", "cardio", "other"].map((t) => `<option ${t === w.tag ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <input type="text" placeholder="Note, e.g. sore shoulder" value="${esc(w.note || "")}">
+    </div>`)
+    .join("");
+  $$("#workout-list .workout").forEach((el) => {
+    const save = async (body) => {
+      try {
+        await api(`/api/workouts/${encodeURIComponent(el.dataset.id)}`, { method: "PATCH", body });
+        toast("Saved");
+      } catch (e) {
+        toast(e.message);
+      }
+    };
+    $("select", el).onchange = (e) => save({ tag: e.target.value });
+    $("input", el).onchange = (e) => save({ note: e.target.value });
+  });
+}
+
+// ---------- plans ----------
+async function loadPlans() {
+  const plans = await api("/api/plans");
+  if (!plans.length) {
+    $("#plan-list").innerHTML = `<p class="muted">No plans yet. Go to Today and ask the coach.</p>`;
+    return;
+  }
+  $("#plan-list").innerHTML = plans
+    .map((p) => `<details class="card" data-id="${p.id}"><summary>${fmtDate(p.date)} · ${esc(p.headline)}
+      ${p.rating === 1 ? "👍" : p.rating === -1 ? "👎" : ""}</summary><div class="pbody"></div></details>`)
+    .join("");
+  $$("#plan-list details").forEach((el, i) => {
+    const p = plans[i];
+    const body = $(".pbody", el);
+    body.innerHTML = planHtml(p) + feedbackHtml(p);
+    wireFeedback(body, p);
+  });
+}
+
+// ---------- settings ----------
+async function loadSettings() {
+  await loadStatus();
+  const s = state.status;
+  const ws = $("#whoop-status");
+  const actions = $("#whoop-actions");
+  if (s.whoop_connected) {
+    ws.innerHTML = `<p>✅ Connected to WHOOP. ${s.days_count} days in the database.${s.last_sync ? ` Last sync: ${esc(s.last_sync.replace("T", " "))}.` : ""}</p>`;
+    actions.innerHTML = `<button class="btn primary" id="sync">Sync now</button><button class="btn" id="disconnect">Disconnect</button>`;
+  } else if (s.whoop_configured) {
+    ws.innerHTML = `<p>Showing ${s.mode === "demo" ? "demo data" : "saved WHOOP data"}. Connect your WHOOP to use your own data. The first sync replaces the demo data.</p>`;
+    actions.innerHTML = `<a class="btn primary" href="/auth/whoop/login">Connect WHOOP</a>`;
+  } else {
+    ws.innerHTML = `<p>Showing demo data. To use your own WHOOP data, add <code>WHOOP_CLIENT_ID</code> and <code>WHOOP_CLIENT_SECRET</code> to the <code>.env</code> file and restart (see README).</p>`;
+    actions.innerHTML = "";
+  }
+  actions.insertAdjacentHTML("beforeend", `<button class="btn" id="reset-demo">Reset to demo data</button>`);
+  $("#sync") && ($("#sync").onclick = async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = "Syncing…";
+    try {
+      const r = await api("/api/sync", { method: "POST" });
+      toast(`Synced ${r.days} days and ${r.workouts} sessions`);
+      state.date = null;
+      await loadStatus();
+      loadSettings();
+    } catch (err) {
+      toast(err.message);
+      e.target.disabled = false;
+      e.target.textContent = "Sync now";
+    }
+  });
+  $("#disconnect") && ($("#disconnect").onclick = async () => {
+    await api("/api/whoop/disconnect", { method: "POST" });
+    loadSettings();
+  });
+  $("#reset-demo").onclick = async () => {
+    await api("/api/demo/reset", { method: "POST" });
+    state.date = null;
+    await loadStatus();
+    toast("Demo data loaded");
+    loadSettings();
+  };
+
+  $("#claude-status").innerHTML = s.anthropic_configured
+    ? `<p>✅ API key found. Model: <code>${esc(s.model)}</code>.</p>`
+    : `<p>⚠️ No <code>ANTHROPIC_API_KEY</code> yet. The dashboard works, but the coach needs a key (see README).</p>`;
+  $("#lang").value = s.language;
+  $("#lang").onchange = async (e) => {
+    await api("/api/settings", { method: "PUT", body: { language: e.target.value } });
+    toast("Coach language: " + e.target.value);
+  };
+
+  const sched = await api("/api/schedule");
+  $("#schedule").innerHTML = sched
+    .map((d) => `<label for="s${d.weekday}">${d.name}</label><select id="s${d.weekday}" data-wd="${d.weekday}">
+      ${[["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["rest", "Rest (fixed)"]]
+        .map(([v, l]) => `<option value="${v}" ${v === d.activity ? "selected" : ""}>${l}</option>`).join("")}</select>`)
+    .join("");
+  $$("#schedule select").forEach((el) => (el.onchange = async () => {
+    await api("/api/schedule", { method: "PUT", body: [{ weekday: +el.dataset.wd, activity: el.value }] });
+    toast("Schedule saved");
+  }));
+}
+
+// ---------- wiring ----------
+$("#prev-day").onclick = () => setDate(addDays(state.date, -1));
+$("#next-day").onclick = () => setDate(addDays(state.date, 1));
+$("#day-picker").onchange = (e) => e.target.value && setDate(e.target.value);
+$("#ask-coach").onclick = askCoach;
+$("#save-note").onclick = async () => {
+  await api(`/api/notes/${state.date}`, { method: "PUT", body: { note: $("#day-note").value } });
+  toast("Note saved");
+};
+$$("#range button").forEach((b) => (b.onclick = () => {
+  state.range = +b.dataset.n;
+  $$("#range button").forEach((x) => x.classList.toggle("on", x === b));
+  loadTrends();
+}));
+window.addEventListener("hashchange", showTab);
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  if (!$("#tab-trends").hidden) loadTrends();
+});
+
+loadStatus().then(showTab).catch((e) => toast(e.message));

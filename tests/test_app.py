@@ -1,0 +1,115 @@
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    # Runs on SQLite by default; set TEST_DATABASE_URL to run the same tests on Postgres.
+    pg = os.environ.get("TEST_DATABASE_URL")
+    if pg:
+        import psycopg
+        with psycopg.connect(pg, autocommit=True) as c:
+            c.execute("DROP TABLE IF EXISTS days, workouts, day_notes, schedule, plans, settings")
+        monkeypatch.setenv("DATABASE_URL", pg)
+    else:
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from server import main
+    monkeypatch.setattr(main, "today", lambda: "2026-11-24")
+    with TestClient(main.app) as c:
+        yield c
+
+
+def test_demo_matches_proposal(client):
+    s = client.get("/api/status").json()
+    assert s["mode"] == "demo" and s["latest_date"] == "2026-11-24"
+    d = client.get("/api/day/2026-11-22").json()
+    assert d["day"]["recovery"] == 38
+    assert d["day"]["zone"] == "yellow"
+    assert d["day"]["yesterday"]["type"] == "match"
+    assert d["day"]["yesterday"]["strain"] == 18.2
+    assert d["day"]["hrv_vs_baseline"] == pytest.approx(-18, abs=0.2)
+
+
+def test_similar_days_are_in_the_past_with_outcomes(client):
+    d = client.get("/api/day/2026-11-22").json()
+    sims = d["similar_days"]
+    assert len(sims) == 6
+    assert all(s["date"] < "2026-11-20" for s in sims)
+    assert all(s["recovery_2_days_later"] is not None for s in sims)
+    # Most similar days to "day after a match" are days after a match too.
+    assert sum(s["yesterday_type"] == "match" for s in sims) >= 4
+
+
+def test_hard_day_pattern_is_visible(client):
+    after = client.get("/api/day/2026-11-22").json()["after_hard_days"]["2_days_after"]
+    assert "gym (heavy)" in after
+    others = [v["avg_recovery_next_morning"] for k, v in after.items() if k != "gym (heavy)"]
+    assert after["gym (heavy)"]["avg_recovery_next_morning"] < min(others)
+
+
+def test_tag_and_note_workout(client):
+    w = client.get("/api/workouts").json()[0]
+    r = client.patch(f"/api/workouts/{w['id']}", json={"tag": "gym", "note": "sore shoulder"})
+    assert r.status_code == 200 and r.json()["note"] == "sore shoulder"
+    assert client.patch(f"/api/workouts/{w['id']}", json={"tag": "golf"}).status_code == 400
+
+
+def test_schedule_roundtrip(client):
+    s = client.get("/api/schedule").json()
+    assert [x["activity"] for x in s] == ["free", "rugby", "free", "rugby", "free", "match", "free"]
+    r = client.put("/api/schedule", json=[{"weekday": 2, "activity": "rugby"}])
+    assert r.json()[2]["activity"] == "rugby"
+
+
+def test_coach_without_key_explains(client):
+    r = client.post("/api/coach", json={"date": "2026-11-22"})
+    assert r.status_code == 503
+    assert "ANTHROPIC_API_KEY" in r.json()["detail"]
+
+
+def test_coach_context_has_everything(client):
+    ctx = client.get("/api/coach/context/2026-11-22").json()
+    assert set(ctx) >= {"selected_day", "last_14_days", "similar_past_days", "after_my_hard_days",
+                        "fixed_schedule_next_7_days", "data_gaps"}
+    assert ctx["fixed_schedule_next_7_days"][-2]["fixed"] == "match"
+
+
+def test_coach_saves_plan(client, monkeypatch):
+    from server import coach, main
+    fake = coach.CoachPlan(readiness="yellow", headline="Easy run tomorrow", insight="x", data_gaps=[],
+                           plan=[coach.PlanDay(date="2026-11-23", weekday="Mon", type="cardio", title="Easy run",
+                                               run=coach.Run(distance_km=5, pace_min_per_km="6:00", max_hr=145,
+                                                             kind="easy run"), details="Easy.")])
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang: (fake, "claude-opus-5-5"))
+    p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
+    assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
+    client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
+    assert client.get("/api/day/2026-11-22").json()["plan"]["feedback"] == "too easy"
+
+
+def test_password_gate(client, monkeypatch):
+    monkeypatch.setenv("APP_PASSWORD", "scrum-half")
+    assert client.get("/api/status").status_code == 401
+    assert client.get("/api/status", auth=("nordin", "wrong")).status_code == 401
+    assert client.get("/api/status", auth=("nordin", "scrum-half")).status_code == 200
+    assert client.get("/healthz").status_code == 200
+
+
+def test_whoop_sync_upsert_keeps_my_tags(client):
+    from server import db, whoop
+    days = {"2026-11-22": {"date": "2026-11-22", "recovery": 40, "strain": 9.0}}
+    w = [{"id": "w1", "date": "2026-11-21", "start": "2026-11-21T15:00:00+01:00", "end_time": None,
+          "sport_name": "Rugby", "strain": 17.0, "avg_hr": 160, "max_hr": 190, "kilojoule": 3000,
+          "distance_m": None, "tag": "rugby", "note": "", "source": "whoop"}]
+    whoop._store(days, w)
+    client.patch("/api/workouts/w1", json={"tag": "match", "note": "sore shoulder"})
+    days["2026-11-22"]["recovery"] = None  # not scored yet: keep the old value
+    whoop._store(days, w)
+    assert db.rows("SELECT recovery, source FROM days WHERE date = '2026-11-22'")[0] == {"recovery": 40, "source": "whoop"}
+    assert db.rows("SELECT tag, note FROM workouts WHERE id = 'w1'")[0] == {"tag": "match", "note": "sore shoulder"}
+    assert not db.rows("SELECT 1 FROM days WHERE source = 'demo'")

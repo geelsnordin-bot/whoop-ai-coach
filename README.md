@@ -1,0 +1,141 @@
+# My WHOOP AI Coach
+
+Nordin Geels · G20260447 · Data & AI final project
+
+A personal dashboard that pulls my WHOOP data, lets me tag sessions as rugby, gym or
+cardio, compares a day with my own similar past days, and asks Claude for a concrete
+plan: exercises with sets and reps, run distance and pace, rest days, all around my
+rugby schedule (training Tue + Thu, match Sat).
+
+Without keys the app runs on **demo data** (120 realistic days, including the example
+from the proposal: Sat 21 Nov match with strain 18.2, Sun 22 Nov recovery 38%).
+
+![Today screen](docs/screenshot-today.png)
+
+*(The coach block in this screenshot is an example layout; real plans come from Claude.)*
+
+---
+
+## Online zetten met Render (aanbevolen)
+
+De code staat op GitHub en Render draait hem gratis online. Je opent de app daarna
+gewoon via een link, ook op je telefoon. Je hoeft niets te installeren.
+
+1. Ga naar <https://render.com> en kies **Get Started → GitHub** om in te loggen met je
+   GitHub-account. Geef Render toegang tot de repo `whoop-ai-coach`.
+2. Kies **New → Blueprint** en selecteer `whoop-ai-coach`. Render leest `render.yaml` en
+   maakt een web service plus een gratis Postgres-database aan.
+3. Render vraagt om vier waarden:
+   - `APP_PASSWORD`: een wachtwoord dat je zelf kiest. De app vraagt hierom bij het openen
+     (gebruikersnaam maakt niet uit).
+   - `ANTHROPIC_API_KEY`: zie Sleutel 1 hieronder.
+   - `WHOOP_CLIENT_ID` en `WHOOP_CLIENT_SECRET`: zie Sleutel 2 hieronder. Heb je die nog
+     niet, vul dan tijdelijk `x` in; de app draait dan op demodata.
+4. Klik **Apply**. Na een paar minuten staat je app op een adres als
+   `https://whoop-ai-coach.onrender.com` (het precieze adres staat bovenaan de service).
+5. Zet dat adres plus `/auth/whoop/callback` als Redirect URL in je WHOOP developer app,
+   bijvoorbeeld `https://whoop-ai-coach.onrender.com/auth/whoop/callback`.
+6. Sleutels later aanpassen: Render → je service → **Environment**. De app start dan
+   vanzelf opnieuw.
+
+Goed om te weten over het gratis plan:
+- Na 15 minuten zonder bezoek gaat de app slapen. De eerste keer openen duurt dan
+  ongeveer een minuut.
+- De gratis Postgres-database verloopt 30 dagen na het aanmaken. Dat is ruim genoeg tot
+  15 december. Daarna kun je upgraden of de data opnieuw syncen vanuit WHOOP.
+- Elke push naar GitHub zet automatisch een nieuwe versie online.
+
+## Lokaal draaien (optioneel)
+
+Je hebt Python 3.10 of nieuwer nodig.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env               # Windows: copy .env.example .env
+uvicorn server.main:app --reload --port 8000
+```
+
+Open daarna <http://localhost:8000>. Lokaal gebruikt de app een SQLite-bestand
+(`data/coach.db`) en is de Redirect URL `http://localhost:8000/auth/whoop/callback`.
+
+## Sleutel 1: Anthropic API key (voor de coach)
+
+1. Ga naar <https://console.anthropic.com>, log in en zet wat tegoed op je account.
+2. Kies **API Keys → Create Key** en kopieer de sleutel.
+3. Zet hem in Render (of lokaal in `.env`) als `ANTHROPIC_API_KEY`.
+
+## Sleutel 2: WHOOP developer app (voor je echte data)
+
+1. Ga naar <https://developer-dashboard.whoop.com> en log in met je WHOOP-account.
+2. Maak een team aan (als dat gevraagd wordt) en daarna **Create App**.
+3. Vul in:
+   - **Redirect URL:** `https://<jouw-app>.onrender.com/auth/whoop/callback`
+     (lokaal: `http://localhost:8000/auth/whoop/callback`)
+   - **Scopes:** `read:recovery`, `read:cycles`, `read:sleep`, `read:workout`, `read:profile` (en `offline` als het ertussen staat)
+4. Zet **Client ID** en **Client Secret** in Render als `WHOOP_CLIENT_ID` en
+   `WHOOP_CLIENT_SECRET` (lokaal: in `.env`).
+5. Open de app en ga naar **Settings → Connect WHOOP**. De eerste sync haalt 120 dagen op en
+   vervangt de demodata. Daarna: **Sync now** wanneer je wilt.
+
+Zet sleutels nooit in de code of op GitHub. `.env` staat in `.gitignore`.
+
+---
+
+## How it works
+
+```
+WHOOP API ──► SQLite (days, workouts, my tags + notes, rugby schedule)
+                 │
+                 ├─► Dashboard: recovery, strain, sleep, HRV vs my 14-day baseline, trends
+                 │
+                 └─► analysis.py (plain Python, no AI)
+                       • similar past days (recovery, HRV vs baseline, yesterday's strain,
+                         sleep, day after a match) and what happened next
+                       • after my hard days (strain ≥ 17): what I did 1 and 2 days later,
+                         and my recovery the next morning
+                       • data gaps
+                            │
+                            ▼
+                     Claude API (claude-opus-5-5, structured output)
+                       → readiness, headline, insight with real dates and numbers,
+                         7-day plan (exercises/sets/reps, km/pace/HR cap), data gaps
+```
+
+Claude only gets my real numbers and is told never to invent one. If data is missing,
+it lists it under "data gaps" and plans conservatively. The exact input is visible at
+`/api/coach/context/<date>` (useful for the presentation).
+
+Each plan can be rated 👍/👎 with a note. The **Plans** tab is the improvement log:
+use it daily until 15 Dec and fix the worst problem each week.
+
+The coach request turns on Anthropic's server-side fallback (`fallbacks: "default"`): if
+the model declines a request for a safety reason, the API retries it on a fallback model.
+
+### Project structure
+
+| Path | What |
+|---|---|
+| `server/main.py` | FastAPI routes and the static dashboard |
+| `server/db.py` | Schema and helpers: SQLite locally, Postgres when `DATABASE_URL` is set |
+| `server/whoop.py` | WHOOP OAuth, token refresh, v2 API sync, auto-tagging |
+| `server/analysis.py` | Baselines, similar days, after-hard-days pattern, data gaps |
+| `server/coach.py` | Claude prompt and output schema |
+| `server/demo_data.py` | Sample data generator |
+| `static/` | Dashboard (HTML/CSS/JS, Chart.js vendored, works offline) |
+| `tests/` | `python -m pytest` (set `TEST_DATABASE_URL` to also test on Postgres); runs on GitHub Actions |
+| `render.yaml` | Render Blueprint: free web service + free Postgres |
+
+### Settings (`.env`)
+
+| Variable | Default |
+|---|---|
+| `ANTHROPIC_API_KEY` | none (coach disabled) |
+| `COACH_MODEL` | `claude-opus-5-5` |
+| `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | none (demo data) |
+| `WHOOP_REDIRECT_URI` | `<RENDER_EXTERNAL_URL>/auth/whoop/callback` on Render, else `http://localhost:8000/auth/whoop/callback` |
+| `APP_PASSWORD` | none (no password; always set one online) |
+| `DATABASE_URL` | none (SQLite) |
+| `APP_TIMEZONE` | `Europe/Amsterdam` |
+| `DB_PATH` | `data/coach.db` |

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111110">
+  <title>WHOOP AI Coach</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/vendor/chart.umd.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <div class="eyebrow">My WHOOP</div>
+      <h1>AI Coach</h1>
+    </div>
+    <span id="mode-badge" class="badge"></span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <a href="#today" data-tab="today">Today</a>
+    <a href="#trends" data-tab="trends">Trends</a>
+    <a href="#workouts" data-tab="workouts">Sessions</a>
+    <a href="#plans" data-tab="plans">Plans</a>
+    <a href="#settings" data-tab="settings">Settings</a>
+  </nav>
+
+  <main>
+    <!-- TODAY -->
+    <section id="tab-today" class="tab">
+      <div class="daybar">
+        <button class="icon-btn" id="prev-day" aria-label="Previous day">&#8249;</button>
+        <div class="daybar-mid">
+          <div id="day-title" class="day-title"></div>
+          <div id="day-sub" class="muted small"></div>
+        </div>
+        <button class="icon-btn" id="next-day" aria-label="Next day">&#8250;</button>
+        <input type="date" id="day-picker" aria-label="Pick a day">
+      </div>
+
+      <div class="kpis">
+        <div class="kpi kpi-hero" id="kpi-recovery">
+          <div class="kpi-value"><span id="v-recovery">–</span><small>%</small></div>
+          <div class="kpi-label">Recovery <span id="zone-chip" class="chip"></span></div>
+        </div>
+        <div class="kpi"><div class="kpi-value" id="v-strain">–</div><div class="kpi-label" id="l-strain">Strain yesterday</div></div>
+        <div class="kpi"><div class="kpi-value" id="v-sleep">–</div><div class="kpi-label">Sleep</div></div>
+        <div class="kpi"><div class="kpi-value" id="v-hrv">–</div><div class="kpi-label">HRV vs 14 days</div></div>
+      </div>
+      <div id="baseline-line" class="muted small center"></div>
+
+      <h2>Last 7 days</h2>
+      <div class="week" id="week-past"></div>
+      <h2>Coming up <span class="muted small">(fixed schedule)</span></h2>
+      <div class="week" id="week-next"></div>
+
+      <div class="card coach" id="coach-card">
+        <div class="coach-head">
+          <div class="eyebrow">Coach</div>
+          <button class="btn primary" id="ask-coach">Make my plan</button>
+        </div>
+        <div id="coach-body" class="muted">Ask the coach for a plan based on this day and your own similar days.</div>
+      </div>
+
+      <details class="card" id="similar-card" open>
+        <summary>My similar days <span class="muted small">(what happened next)</span></summary>
+        <div id="similar"></div>
+      </details>
+
+      <details class="card">
+        <summary>After my hard days <span class="muted small">(strain ≥ 17)</span></summary>
+        <div id="hard-days"></div>
+      </details>
+
+      <div class="card">
+        <label for="day-note" class="eyebrow">Note for this day</label>
+        <div class="row">
+          <input id="day-note" type="text" placeholder="e.g. sore shoulder, bad sleep, exam week">
+          <button class="btn" id="save-note">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRENDS -->
+    <section id="tab-trends" class="tab" hidden>
+      <div class="seg" id="range">
+        <button data-n="14">14 d</button><button data-n="30" class="on">30 d</button><button data-n="90">90 d</button>
+      </div>
+      <div class="card chart-card"><h3>Recovery %</h3><div class="chart"><canvas id="c-recovery"></canvas></div>
+        <div class="legend small"><span class="dot good"></span> Green ≥ 67 <span class="dot warn"></span> Yellow 34–66 <span class="dot bad"></span> Red &lt; 34</div></div>
+      <div class="card chart-card"><h3>HRV (ms)</h3><div class="chart"><canvas id="c-hrv"></canvas></div></div>
+      <div class="card chart-card"><h3>Day strain</h3><div class="chart"><canvas id="c-strain"></canvas></div></div>
+      <div class="card chart-card"><h3>Sleep (hours)</h3><div class="chart"><canvas id="c-sleep"></canvas></div></div>
+      <details class="card"><summary>Table view</summary><div id="trend-table" class="table-wrap"></div></details>
+    </section>
+
+    <!-- SESSIONS -->
+    <section id="tab-workouts" class="tab" hidden>
+      <p class="muted small">Tag each session as rugby, match, gym or cardio and add a note. The coach uses both.</p>
+      <div id="workout-list"></div>
+    </section>
+
+    <!-- PLANS -->
+    <section id="tab-plans" class="tab" hidden>
+      <p class="muted small">Every plan the coach made, with your feedback. Use this to log what goes wrong and fix the worst problem each week.</p>
+      <div id="plan-list"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card">
+        <h3>WHOOP data</h3>
+        <div id="whoop-status" class="small"></div>
+        <div class="row wrap" id="whoop-actions"></div>
+      </div>
+      <div class="card">
+        <h3>Claude (coach)</h3>
+        <div id="claude-status" class="small"></div>
+        <div class="row"><label class="small" for="lang" style="align-self:center">Coach language</label>
+        <select id="lang"><option>English</option><option>Dutch</option></select></div>
+      </div>
+      <div class="card">
+        <h3>My rugby schedule</h3>
+        <p class="muted small">Fixed days. The coach plans gym, cardio and rest around these.</p>
+        <div id="schedule" class="sched"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

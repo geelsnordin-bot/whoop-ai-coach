@@ -1,0 +1,326 @@
+"""My WHOOP AI Coach: FastAPI backend + static dashboard."""
+import base64
+import datetime as dt
+import secrets
+import json
+import os
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+APP_DIR = Path(__file__).resolve().parent.parent
+
+
+def _load_env(path: Path) -> None:
+    """Tiny .env loader (no extra dependency). Real env vars win."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env(APP_DIR / ".env")
+
+from . import analysis, coach, db, demo_data, whoop  # noqa: E402
+
+from contextlib import asynccontextmanager  # noqa: E402
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    db.init_db()
+    if not db.rows("SELECT date FROM days LIMIT 1"):
+        demo_data.load(dt.date.fromisoformat(today()))
+    yield
+
+
+app = FastAPI(title="My WHOOP AI Coach", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def password_gate(request: Request, call_next):
+    """Online the app is protected with one password (APP_PASSWORD).
+    The browser asks for it once; any username works."""
+    password = os.environ.get("APP_PASSWORD")
+    if password and request.url.path != "/healthz":
+        ok = False
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("basic "):
+            try:
+                _user, _, given = base64.b64decode(auth[6:]).decode().partition(":")
+                ok = secrets.compare_digest(given.encode(), password.encode())
+            except Exception:
+                ok = False
+        if not ok:
+            return Response("Password required", status_code=401,
+                            headers={"WWW-Authenticate": 'Basic realm="WHOOP AI Coach"'})
+    return await call_next(request)
+
+
+@app.get("/healthz")
+def healthz():
+    return {"ok": True}
+VALID_TAGS = {"rugby", "match", "gym", "cardio", "other"}
+VALID_SCHEDULE = {"rugby", "match", "free", "rest"}
+
+
+def today() -> str:
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo(os.environ.get("APP_TIMEZONE", "Europe/Amsterdam"))).date().isoformat()
+    except Exception:
+        return dt.date.today().isoformat()
+
+
+# ---- status & settings -------------------------------------------------------
+
+@app.get("/api/status")
+def status():
+    data = analysis.Data()
+    sources = {r["source"] for r in db.rows("SELECT DISTINCT source FROM days")}
+    return {
+        "mode": "whoop" if "whoop" in sources else "demo",
+        "today": today(),
+        "latest_date": data.latest_date(),
+        "days_count": len(data.days),
+        "whoop_configured": whoop.configured(),
+        "whoop_connected": whoop.connected(),
+        "anthropic_configured": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "model": coach.MODEL,
+        "last_sync": db.get_setting("last_sync"),
+        "language": db.get_setting("language", "English"),
+    }
+
+
+class Settings(BaseModel):
+    language: str
+
+
+@app.put("/api/settings")
+def put_settings(s: Settings):
+    if s.language not in ("English", "Dutch"):
+        raise HTTPException(400, "language must be English or Dutch")
+    db.set_setting("language", s.language)
+    return {"ok": True}
+
+
+# ---- data --------------------------------------------------------------------
+
+@app.get("/api/days")
+def days(n: int = 30, end: Optional[str] = None):
+    end = end or analysis.Data().latest_date() or today()
+    start = (dt.date.fromisoformat(end) - dt.timedelta(days=n - 1)).isoformat()
+    data = analysis.Data()
+    out = []
+    for r in db.rows("SELECT * FROM days WHERE date BETWEEN ? AND ? ORDER BY date", (start, end)):
+        r["type"] = data.day_type(r["date"])
+        r["zone"] = analysis.zone(r["recovery"])
+        out.append(r)
+    return out
+
+
+@app.get("/api/day/{date}")
+def day(date: str):
+    _check_date(date)
+    data = analysis.Data()
+    plan = db.rows("SELECT * FROM plans WHERE date = ? ORDER BY id DESC LIMIT 1", (date,))
+    return {
+        "day": data.day_summary(date),
+        "week": [{"date": data.shift(date, i), "weekday": analysis.WEEKDAYS[(dt.date.fromisoformat(date)
+                  + dt.timedelta(days=i)).weekday()], "type": data.day_type(data.shift(date, i)),
+                  "recovery": (data.days.get(data.shift(date, i)) or {}).get("recovery")}
+                 for i in range(-6, 1)],
+        "upcoming": data.upcoming(date),
+        "similar_days": data.similar_days(date),
+        "after_hard_days": data.after_hard_days(),
+        "data_gaps": data.data_gaps(date),
+        "plan": _plan_out(plan[0]) if plan else None,
+    }
+
+
+@app.get("/api/workouts")
+def workouts(limit: int = 60):
+    return db.rows("SELECT * FROM workouts ORDER BY start DESC LIMIT ?", (limit,))
+
+
+class WorkoutPatch(BaseModel):
+    tag: Optional[str] = None
+    note: Optional[str] = None
+
+
+@app.patch("/api/workouts/{wid}")
+def patch_workout(wid: str, p: WorkoutPatch):
+    if p.tag is not None and p.tag not in VALID_TAGS:
+        raise HTTPException(400, f"tag must be one of {sorted(VALID_TAGS)}")
+    with db.session() as c:
+        if not c.execute("SELECT 1 FROM workouts WHERE id = ?", (wid,)).fetchone():
+            raise HTTPException(404, "workout not found")
+        if p.tag is not None:
+            c.execute("UPDATE workouts SET tag = ? WHERE id = ?", (p.tag, wid))
+        if p.note is not None:
+            c.execute("UPDATE workouts SET note = ? WHERE id = ?", (p.note.strip()[:500], wid))
+    return db.rows("SELECT * FROM workouts WHERE id = ?", (wid,))[0]
+
+
+class Note(BaseModel):
+    note: str
+
+
+@app.put("/api/notes/{date}")
+def put_note(date: str, n: Note):
+    _check_date(date)
+    with db.session() as c:
+        c.execute("INSERT INTO day_notes VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET note = excluded.note",
+                  (date, n.note.strip()[:500]))
+    return {"ok": True}
+
+
+@app.get("/api/schedule")
+def get_schedule():
+    s = db.get_schedule()
+    return [{"weekday": i, "name": analysis.WEEKDAYS[i], "activity": s.get(i, "free")} for i in range(7)]
+
+
+class ScheduleItem(BaseModel):
+    weekday: int
+    activity: str
+
+
+@app.put("/api/schedule")
+def put_schedule(items: list[ScheduleItem]):
+    for it in items:
+        if not 0 <= it.weekday <= 6 or it.activity not in VALID_SCHEDULE:
+            raise HTTPException(400, "invalid schedule item")
+    with db.session() as c:
+        c.executemany("INSERT INTO schedule VALUES (?, ?) ON CONFLICT(weekday) DO UPDATE SET activity = excluded.activity", [(i.weekday, i.activity) for i in items])
+    return get_schedule()
+
+
+# ---- coach ---------------------------------------------------------------------
+
+class CoachRequest(BaseModel):
+    date: str
+
+
+def _plan_out(row: dict) -> dict:
+    return {"id": row["id"], "date": row["date"], "created_at": row["created_at"], "model": row["model"],
+            "rating": row["rating"], "feedback": row["feedback"], **json.loads(row["plan_json"])}
+
+
+@app.post("/api/coach")
+def make_plan(req: CoachRequest):
+    _check_date(req.date)
+    data = analysis.Data()
+    if req.date not in data.days:
+        raise HTTPException(400, f"No WHOOP data for {req.date}.")
+    context = data.coach_context(req.date)
+    try:
+        plan, model = coach.make_plan(context, db.get_setting("language", "English"))
+    except coach.CoachError as e:
+        raise HTTPException(503, str(e))
+    with db.session() as c:
+        cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
+                        (req.date, dt.datetime.now().isoformat(timespec="seconds"), model,
+                         plan.model_dump_json()))
+        pid = cur.fetchone()["id"]
+    return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
+
+
+@app.get("/api/coach/context/{date}")
+def coach_context(date: str):
+    """Exactly what Claude receives (handy for the presentation and debugging)."""
+    _check_date(date)
+    return analysis.Data().coach_context(date)
+
+
+@app.get("/api/plans")
+def plans(limit: int = 30):
+    return [_plan_out(r) for r in db.rows("SELECT * FROM plans ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+class PlanFeedback(BaseModel):
+    rating: Optional[int] = None
+    feedback: Optional[str] = None
+
+
+@app.patch("/api/plans/{pid}")
+def plan_feedback(pid: int, f: PlanFeedback):
+    if f.rating not in (None, -1, 1):
+        raise HTTPException(400, "rating must be 1 or -1")
+    with db.session() as c:
+        if not c.execute("SELECT 1 FROM plans WHERE id = ?", (pid,)).fetchone():
+            raise HTTPException(404, "plan not found")
+        c.execute("UPDATE plans SET rating = COALESCE(?, rating), feedback = COALESCE(?, feedback) WHERE id = ?",
+                  (f.rating, f.feedback, pid))
+    return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
+
+
+# ---- WHOOP -------------------------------------------------------------------
+
+@app.get("/auth/whoop/login")
+def whoop_login():
+    if not whoop.configured():
+        raise HTTPException(400, "Set WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET in .env first.")
+    return RedirectResponse(whoop.login_url())
+
+
+@app.get("/auth/whoop/callback")
+def whoop_callback(code: str = "", state: str = "", error: str = ""):
+    if error:
+        return RedirectResponse(f"/#settings?whoop_error={error}")
+    try:
+        whoop.exchange_code(code, state)
+        whoop.sync()
+    except whoop.WhoopError as e:
+        return RedirectResponse(f"/#settings?whoop_error={str(e)[:120]}")
+    return RedirectResponse("/#today?synced=1")
+
+
+@app.post("/api/sync")
+def sync():
+    if not whoop.connected():
+        raise HTTPException(400, "WHOOP is not connected.")
+    try:
+        return whoop.sync()
+    except whoop.WhoopError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.post("/api/whoop/disconnect")
+def whoop_disconnect():
+    db.delete_setting("whoop_tokens")
+    return {"ok": True}
+
+
+@app.post("/api/demo/reset")
+def demo_reset():
+    """Back to sample data (also removes synced WHOOP rows)."""
+    with db.session() as c:
+        c.execute("DELETE FROM days")
+        c.execute("DELETE FROM workouts")
+    demo_data.load(dt.date.fromisoformat(today()))
+    return {"ok": True}
+
+
+def _check_date(date: str) -> None:
+    try:
+        dt.date.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(400, "date must be YYYY-MM-DD")
+
+
+# ---- frontend ----------------------------------------------------------------
+
+app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(APP_DIR / "static" / "index.html")

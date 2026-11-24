@@ -1,0 +1,33 @@
+# Render Blueprint: one free web service + one free Postgres database.
+# Render -> New -> Blueprint -> pick this repo. It asks for the secret values below.
+services:
+  - type: web
+    name: whoop-ai-coach
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: APP_TIMEZONE
+        value: Europe/Amsterdam
+      - key: DATABASE_URL
+        fromDatabase:
+          name: whoop-ai-coach-db
+          property: connectionString
+      - key: APP_PASSWORD
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: WHOOP_CLIENT_ID
+        sync: false
+      - key: WHOOP_CLIENT_SECRET
+        sync: false
+
+databases:
+  - name: whoop-ai-coach-db
+    plan: free
+    region: frankfurt
