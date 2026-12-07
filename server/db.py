@@ -1,4 +1,4 @@
-"""Storage: daily WHOOP metrics, workouts (with my own tags/notes), my rugby
+"""Storage: daily WHOOP metrics, workouts (with my own tags/notes), my weekly
 schedule, coach plans and settings.
 
 Two backends, same SQL:
@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS day_notes (
 );
 CREATE TABLE IF NOT EXISTS schedule (
     weekday INTEGER PRIMARY KEY,    -- 0 = Monday ... 6 = Sunday
-    activity TEXT NOT NULL          -- rugby | match | free | rest
+    activity TEXT NOT NULL          -- rugby | match | gym | cardio | free | rest
 );
 CREATE TABLE IF NOT EXISTS plans (
     id {SERIAL},
@@ -67,7 +67,13 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
-DEFAULT_SCHEDULE = {0: "free", 1: "rugby", 2: "free", 3: "rugby", 4: "free", 5: "match", 6: "free"}
+# One weekly schedule per season. Rugby season: training Tue + Thu, match Sat.
+# Off-season (e.g. abroad without a team): my own gym and cardio days.
+DEFAULT_SCHEDULES = {
+    "rugby": {0: "free", 1: "rugby", 2: "free", 3: "rugby", 4: "free", 5: "match", 6: "free"},
+    "offseason": {0: "gym", 1: "cardio", 2: "gym", 3: "free", 4: "gym", 5: "cardio", 6: "rest"},
+}
+DEFAULT_SCHEDULE = DEFAULT_SCHEDULES["rugby"]
 
 
 def database_url() -> str | None:
@@ -172,3 +178,22 @@ def rows(sql: str, params=()) -> list[dict]:
 
 def get_schedule() -> dict[int, str]:
     return {r["weekday"]: r["activity"] for r in rows("SELECT * FROM schedule")}
+
+
+def get_season() -> str:
+    return get_setting("season", "rugby")
+
+
+def set_season(season: str) -> None:
+    """Switch season: keep the current week under the old season and load the
+    week I saved for the new one (or its default)."""
+    old = get_season()
+    if season == old:
+        return
+    set_setting(f"schedule_{old}", {str(k): v for k, v in get_schedule().items()})
+    saved = get_setting(f"schedule_{season}")
+    week = {int(k): v for k, v in saved.items()} if saved else DEFAULT_SCHEDULES[season]
+    with session() as c:
+        c.executemany("INSERT INTO schedule VALUES (?, ?) ON CONFLICT(weekday) DO UPDATE SET activity = excluded.activity",
+                      list(week.items()))
+    set_setting("season", season)

@@ -75,8 +75,9 @@ def test_coach_without_key_explains(client):
 def test_coach_context_has_everything(client):
     ctx = client.get("/api/coach/context/2026-11-22").json()
     assert set(ctx) >= {"selected_day", "last_14_days", "similar_past_days", "after_my_hard_days",
-                        "fixed_schedule_next_7_days", "data_gaps"}
-    assert ctx["fixed_schedule_next_7_days"][-2]["fixed"] == "match"
+                        "my_schedule_next_7_days", "season", "data_gaps"}
+    assert ctx["my_schedule_next_7_days"][-2]["fixed"] == "match"
+    assert ctx["season"] == "rugby"
 
 
 def test_coach_saves_plan(client, monkeypatch):
@@ -85,7 +86,7 @@ def test_coach_saves_plan(client, monkeypatch):
                            plan=[coach.PlanDay(date="2026-11-23", weekday="Mon", type="cardio", title="Easy run",
                                                run=coach.Run(distance_km=5, pace_min_per_km="6:00", max_hr=145,
                                                              kind="easy run"), details="Easy.")])
-    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang: (fake, "claude-opus-5-5"))
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
     assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
     client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
@@ -113,3 +114,37 @@ def test_whoop_sync_upsert_keeps_my_tags(client):
     assert db.rows("SELECT recovery, source FROM days WHERE date = '2026-11-22'")[0] == {"recovery": 40, "source": "whoop"}
     assert db.rows("SELECT tag, note FROM workouts WHERE id = 'w1'")[0] == {"tag": "match", "note": "sore shoulder"}
     assert not db.rows("SELECT 1 FROM days WHERE source = 'demo'")
+
+
+def test_offseason_mode_keeps_rugby_week(client):
+    client.put("/api/schedule", json=[{"weekday": 0, "activity": "rest"}])
+    assert client.put("/api/settings", json={"season": "offseason"}).status_code == 200
+    week = {d["name"]: d["activity"] for d in client.get("/api/schedule").json()}
+    assert "rugby" not in week.values() and "match" not in week.values()
+    assert week["Mon"] == "gym" and week["Tue"] == "cardio"
+    client.put("/api/schedule", json=[{"weekday": 3, "activity": "cardio"}])
+    ctx = client.get("/api/coach/context/2026-11-22").json()
+    assert ctx["season"] == "offseason"
+    assert ctx["my_schedule_next_7_days"][3]["fixed"] == "cardio"  # Thu 26 Nov
+    # Back to rugby: my own rugby week comes back, then off-season keeps my change.
+    client.put("/api/settings", json={"season": "rugby"})
+    week = {d["name"]: d["activity"] for d in client.get("/api/schedule").json()}
+    assert week["Mon"] == "rest" and week["Tue"] == "rugby" and week["Sat"] == "match"
+    client.put("/api/settings", json={"season": "offseason"})
+    assert {d["name"]: d["activity"] for d in client.get("/api/schedule").json()}["Thu"] == "cardio"
+    assert client.put("/api/settings", json={"season": "winter"}).status_code == 400
+
+
+def test_coach_prompt_follows_season():
+    from server import coach
+    off = coach.system_prompt("offseason")
+    assert "no rugby training" in off and "Do not plan rugby" in off
+    assert "match" in coach.system_prompt("rugby") and "Do not plan rugby" not in coach.system_prompt("rugby")
+
+
+def test_timezone_setting(client):
+    from server import main
+    assert client.put("/api/settings", json={"timezone": "Mars/Base"}).status_code == 400
+    assert client.put("/api/settings", json={"timezone": "Asia/Seoul"}).status_code == 200
+    assert main.timezone() == "Asia/Seoul"
+    assert client.get("/api/status").json()["timezone"] == "Asia/Seoul"

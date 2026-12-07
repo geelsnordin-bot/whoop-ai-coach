@@ -68,13 +68,24 @@ async def password_gate(request: Request, call_next):
 def healthz():
     return {"ok": True}
 VALID_TAGS = {"rugby", "match", "gym", "cardio", "other"}
-VALID_SCHEDULE = {"rugby", "match", "free", "rest"}
+VALID_SCHEDULE = {"rugby", "match", "gym", "cardio", "free", "rest"}
+SEASONS = {"rugby", "offseason"}
+TIMEZONES = ["Asia/Seoul", "Europe/Amsterdam", "Europe/London", "UTC"]
+
+
+def timezone() -> str:
+    """Where I am now: the setting in the app wins over APP_TIMEZONE."""
+    try:
+        saved = db.get_setting("timezone")
+    except Exception:
+        saved = None
+    return saved or os.environ.get("APP_TIMEZONE", "Europe/Amsterdam")
 
 
 def today() -> str:
     try:
         from zoneinfo import ZoneInfo
-        return dt.datetime.now(ZoneInfo(os.environ.get("APP_TIMEZONE", "Europe/Amsterdam"))).date().isoformat()
+        return dt.datetime.now(ZoneInfo(timezone())).date().isoformat()
     except Exception:
         return dt.date.today().isoformat()
 
@@ -96,18 +107,35 @@ def status():
         "model": coach.MODEL,
         "last_sync": db.get_setting("last_sync"),
         "language": db.get_setting("language", "English"),
+        "season": db.get_season(),
+        "timezone": timezone(),
+        "timezones": TIMEZONES,
     }
 
 
 class Settings(BaseModel):
-    language: str
+    language: Optional[str] = None
+    season: Optional[str] = None
+    timezone: Optional[str] = None
 
 
 @app.put("/api/settings")
 def put_settings(s: Settings):
-    if s.language not in ("English", "Dutch"):
-        raise HTTPException(400, "language must be English or Dutch")
-    db.set_setting("language", s.language)
+    if s.language is not None:
+        if s.language not in ("English", "Dutch"):
+            raise HTTPException(400, "language must be English or Dutch")
+        db.set_setting("language", s.language)
+    if s.season is not None:
+        if s.season not in SEASONS:
+            raise HTTPException(400, f"season must be one of {sorted(SEASONS)}")
+        db.set_season(s.season)
+    if s.timezone is not None:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+        try:
+            ZoneInfo(s.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise HTTPException(400, "unknown timezone")
+        db.set_setting("timezone", s.timezone)
     return {"ok": True}
 
 
@@ -222,7 +250,7 @@ def make_plan(req: CoachRequest):
         raise HTTPException(400, f"No WHOOP data for {req.date}.")
     context = data.coach_context(req.date)
     try:
-        plan, model = coach.make_plan(context, db.get_setting("language", "English"))
+        plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     with db.session() as c:
