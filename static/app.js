@@ -231,7 +231,7 @@ async function loadTrends() {
   const rows = await api(`/api/days?n=${state.range}`);
   const labels = rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" }));
   const zoneColor = (r) => ({ green: css("--good"), yellow: css("--warn"), red: css("--bad") }[zoneOf(r)] || css("--muted"));
-  const grid = css("--border"), ink = css("--text-2"), blue = css("--accent"), surface = css("--surface");
+  const grid = css("--border"), ink = css("--text-2"), blue = css("--strain"), surface = css("--surface");
 
   const base = (extra = {}) => ({
     responsive: true, maintainAspectRatio: false, animation: false,

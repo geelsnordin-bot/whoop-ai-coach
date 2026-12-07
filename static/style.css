@@ -1,41 +1,31 @@
+/* Dark WHOOP-style theme, same colours and type as my presentation slides. */
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(/static/vendor/fonts/barlow-condensed-600.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(/static/vendor/fonts/barlow-condensed-700.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-display: swap; src: url(/static/vendor/fonts/barlow-condensed-800.woff2) format("woff2"); }
 :root {
-  --bg: #f4f4f2;
-  --surface: #fcfcfb;
-  --surface-2: #efefec;
-  --border: #e2e1dc;
-  --text: #0b0b0b;
-  --text-2: #52514e;
-  --muted: #74736e;
-  --accent: #2a78d6;
-  --accent-ink: #ffffff;
-  --good: #0ca30c;
-  --warn: #fab219;
-  --bad: #d03b3b;
-  --good-ink: #006300;
-  --warn-ink: #7a5200;
-  --bad-ink: #a32020;
-  --rugby: #6250d6;
-  --gym: #eb6834;
-  --cardio: #1baf7a;
+  color-scheme: dark;
+  --bg: #0b0b0c;
+  --surface: #16171a;
+  --surface-2: #1f2024;
+  --border: #2a2b30;
+  --text: #f3f3f1;
+  --text-2: #c9cacd;
+  --muted: #8b8d94;
+  --accent: #16ec06;
+  --accent-ink: #050505;
+  --good: #16ec06;
+  --warn: #ffde00;
+  --bad: #ff3b30;
+  --good-ink: #16ec06;
+  --warn-ink: #ffde00;
+  --bad-ink: #ff6a61;
+  --strain: #2d8cff;
+  --rugby: #ffde00;
+  --match: #ff3b30;
+  --gym: #f3f3f1;
+  --cardio: #16ec06;
+  --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
   --radius: 14px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111110;
-    --surface: #1a1a19;
-    --surface-2: #242422;
-    --border: #2e2e2b;
-    --text: #f0efec;
-    --text-2: #c3c2b7;
-    --muted: #94938b;
-    --accent: #3987e5;
-    --good-ink: #4cd44c;
-    --warn-ink: #fab219;
-    --bad-ink: #ff7b7b;
-    --rugby: #9085e9;
-    --gym: #d95926;
-    --cardio: #199e70;
-  }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -94,7 +84,7 @@ details.card[open] > summary { margin-bottom: 10px; }
 .wd b { display: block; font-size: 12px; }
 .wd .t { display: block; margin-top: 4px; font-weight: 700; text-transform: uppercase; font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
 .wd .r { display: block; font-variant-numeric: tabular-nums; color: var(--text-2); margin-top: 2px; }
-.t-rugby, .t-match { color: var(--rugby); } .t-gym { color: var(--gym); } .t-cardio { color: var(--cardio); } .t-rest, .t-free { color: var(--muted); }
+.t-rugby { color: var(--rugby); } .t-match { color: var(--match); } .t-gym { color: var(--gym); } .t-cardio { color: var(--cardio); } .t-rest, .t-free { color: var(--muted); }
 .rdot { display: inline-block; width: 8px; height: 8px; border-radius: 99px; margin-right: 3px; }
 .rdot.good, .dot.good { background: var(--good); } .rdot.warn, .dot.warn { background: var(--warn); } .rdot.bad, .dot.bad { background: var(--bad); }
 
@@ -149,4 +139,37 @@ th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: upp
   .kpi-value { font-size: 21px; }
   .kpi-hero .kpi-value { font-size: 46px; }
   .wd { font-size: 10px; }
+}
+
+/* Condensed display type, like the WHOOP app and my slides */
+h1, h2, .eyebrow, .tabs a, .kpi-value, .kpi-label, .day-title, .wd b, .wd .t, .headline,
+.plan-day .when, .plan-day .what, th, .chip, .seg button, .btn {
+  font-family: var(--cond);
+}
+h1 { font-size: 34px; font-weight: 800; text-transform: uppercase; letter-spacing: 0; line-height: 1; }
+h1 .accent { color: var(--accent); }
+h2, .eyebrow, .kpi-label, th { letter-spacing: .14em; font-weight: 600; }
+h2 { font-size: 16px; }
+.kpi-label { font-size: 14px; }
+th { font-size: 13px; }
+.tabs a { font-size: 17px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+.tabs a.on { background: var(--accent); color: var(--accent-ink); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); }
+.kpi-value { font-weight: 700; font-size: 32px; letter-spacing: 0; }
+.kpi-hero .kpi-value { font-size: 68px; }
+.day-title { font-size: 22px; text-transform: uppercase; letter-spacing: .03em; }
+.wd b { font-size: 14px; font-weight: 600; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+.wd .t { font-size: 13px; letter-spacing: .02em; }
+.wd.sel { outline: 2px solid var(--accent); }
+.headline { font-size: 22px; text-transform: uppercase; letter-spacing: .02em; line-height: 1.1; }
+.coach { border-left: 3px solid var(--accent); }
+.coach .eyebrow { color: var(--accent); }
+.plan-day .when { color: var(--accent); font-size: 16px; letter-spacing: .06em; }
+.plan-day .what { font-size: 17px; text-transform: uppercase; letter-spacing: .03em; }
+.btn { font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.chip { font-size: 13px; letter-spacing: .08em; }
+.toast { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+@media (max-width: 420px) {
+  .kpi-value { font-size: 26px; }
+  .kpi-hero .kpi-value { font-size: 58px; }
 }
