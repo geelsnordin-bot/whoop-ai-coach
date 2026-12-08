@@ -106,7 +106,7 @@ def _get_all(path: str, start: dt.datetime) -> list[dict]:
     """GET a paginated collection from `start` until now."""
     records, next_token, refreshed = [], None, False
     with httpx.Client(timeout=30) as client:
-        for _ in range(200):  # safety stop
+        for _ in range(2000):  # safety stop (years of history at 25 records per page)
             params = {"limit": 25, "start": start.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
             if next_token:
                 params["nextToken"] = next_token
@@ -211,15 +211,26 @@ def map_records(cycles, recoveries, sleeps, workouts) -> tuple[dict, list]:
     return days, out_w
 
 
-def sync(days_back: int = 120) -> dict:
-    start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days_back)
+HISTORY_START = dt.datetime(2015, 1, 1, tzinfo=dt.timezone.utc)  # before any WHOOP strap existed
+
+
+def sync(days_back: int | None = None) -> dict:
+    """First sync: my whole WHOOP history. After that only the last 30 days (fast),
+    which also picks up scores WHOOP finished later and my edits."""
+    full = days_back is None and not db.get_setting("history_synced")
+    if full:
+        start = HISTORY_START
+    else:
+        start = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days_back or 30)
     cycles = _get_all("/v2/cycle", start)
     recoveries = _get_all("/v2/recovery", start)
     sleeps = _get_all("/v2/activity/sleep", start)
     workouts = _get_all("/v2/activity/workout", start)
     days, out_w = map_records(cycles, recoveries, sleeps, workouts)
     _store(days, out_w)
-    return {"days": len(days), "workouts": len(out_w), "cycles": len(cycles)}
+    if full:
+        db.set_setting("history_synced", True)
+    return {"days": len(days), "workouts": len(out_w), "cycles": len(cycles), "full_history": full}
 
 
 def _store(days: dict, out_w: list) -> None:

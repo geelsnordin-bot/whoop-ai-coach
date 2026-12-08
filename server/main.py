@@ -228,6 +228,11 @@ def day(date: str):
     }
 
 
+@app.get("/api/strain-summary")
+def strain_summary():
+    return analysis.Data().strain_summary()
+
+
 @app.get("/api/workouts")
 def workouts(limit: int = 60):
     return db.rows("SELECT * FROM workouts ORDER BY start DESC LIMIT ?", (limit,))

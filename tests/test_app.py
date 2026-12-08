@@ -265,3 +265,20 @@ def test_hard_days_show_the_mornings_they_are_based_on(client):
     assert rows and all(len(v["mornings"]) == min(v["times"], 5) for v in rows)
     m = rows[0]["mornings"][0]
     assert set(m) == {"date", "recovery"}
+
+
+def test_first_sync_gets_whole_history_then_only_recent(client, monkeypatch):
+    from server import db, whoop
+    starts = []
+    monkeypatch.setattr(whoop, "_get_all", lambda path, start: starts.append(start) or [])
+    assert whoop.sync()["full_history"] is True
+    assert min(starts).year == 2015
+    starts.clear()
+    assert whoop.sync()["full_history"] is False
+    assert min(starts).year >= 2026
+
+
+def test_strain_summary_counts_hard_days(client):
+    s = client.get("/api/strain-summary").json()
+    assert s["days_with_strain"] > 100
+    assert s["at_least"]["15"] >= s["at_least"]["16"] >= s["at_least"]["17"] > 0

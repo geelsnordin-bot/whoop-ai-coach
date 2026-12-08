@@ -166,6 +166,17 @@ class Data:
             })
         return out
 
+    def strain_summary(self) -> dict:
+        """How many of all my days reached a day strain of 15, 16 and 17+ (whole history)."""
+        strains = [r["strain"] for r in self.days.values() if r.get("strain") is not None]
+        return {
+            "first_date": min(self.days) if self.days else None,
+            "last_date": max(self.days) if self.days else None,
+            "days_with_strain": len(strains),
+            "at_least": {str(t): sum(1 for s in strains if s >= t) for t in (15, 16, 17)},
+            "max_strain": max(strains) if strains else None,
+        }
+
     def after_hard_days(self, limit: int = 12) -> dict:
         """After my hard days (strain >= 17, usually matches): what did I do
         1 and 2 days later, and what was my recovery the morning after that choice?"""

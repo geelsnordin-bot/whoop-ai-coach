@@ -267,7 +267,11 @@ async function loadTrends() {
   if (!window.Chart) {
     $("#trend-table").innerHTML = "<p class='muted'>Charts could not load.</p>";
   }
-  const rows = await api(`/api/days?n=${state.range}`);
+  const [rows, sum] = await Promise.all([api(`/api/days?n=${state.range}`), api("/api/strain-summary")]);
+  $("#strain-summary").innerHTML = sum.days_with_strain
+    ? `<h3>All my history</h3><p class="small">${sum.days_with_strain} days with strain, ${fmtDate(sum.first_date, { day: "numeric", month: "short", year: "numeric" })} – ${fmtDate(sum.last_date, { day: "numeric", month: "short", year: "numeric" })}. Highest: ${sum.max_strain}.</p>
+      <div class="kpis">${Object.entries(sum.at_least).map(([t, n]) => `<div class="kpi"><div class="kpi-value">${n}</div><div class="kpi-label">days ≥ ${t}</div></div>`).join("")}</div>`
+    : "";
   const labels = rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" }));
   const zoneColor = (r) => ({ green: css("--good"), yellow: css("--warn"), red: css("--bad") }[zoneOf(r)] || css("--muted"));
   const grid = css("--border"), ink = css("--text-2"), blue = css("--strain"), surface = css("--surface");
@@ -384,7 +388,7 @@ async function loadSettings() {
     e.target.textContent = "Syncing…";
     try {
       const r = await api("/api/sync", { method: "POST" });
-      toast(`Synced ${r.days} days and ${r.workouts} sessions`);
+      toast(`Synced ${r.days} days and ${r.workouts} sessions${r.full_history ? " (whole history)" : ""}`);
       state.date = null;
       await loadStatus();
       loadSettings();
