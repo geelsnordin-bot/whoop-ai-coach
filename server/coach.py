@@ -32,10 +32,10 @@ class Meal(BaseModel):
 class PlanDay(BaseModel):
     date: str
     weekday: str
-    type: Literal["match", "rugby", "gym", "cardio", "rest", "recovery"]
+    type: Literal["match", "rugby", "gym", "cardio", "gym+cardio", "rest", "recovery"]
     title: str = Field(description="Short title, e.g. 'Gym, upper body' or 'Easy run'")
-    exercises: list[Exercise] = Field(default_factory=list, description="For gym days only")
-    run: Optional[Run] = Field(None, description="For cardio days only")
+    exercises: list[Exercise] = Field(default_factory=list, description="For gym and gym+cardio days")
+    run: Optional[Run] = Field(None, description="For cardio and gym+cardio days")
     details: str = Field(description="One or two sentences: how hard, what to watch for")
     bedtime: str = Field(description="When to go to bed the evening of this day, e.g. '22:45'")
     wake_time: str = Field(description="When to get up this day, e.g. '07:00'")
@@ -44,9 +44,9 @@ class PlanDay(BaseModel):
 
 class CoachPlan(BaseModel):
     readiness: Literal["green", "yellow", "red"]
-    headline: str = Field(description="One sentence: what to do tomorrow")
+    headline: str = Field(description="One sentence: what to do on the first plan day")
     insight: str = Field(description="What my own past similar days show, quoting the real numbers and dates")
-    plan: list[PlanDay] = Field(description="One entry per day for the next 7 days, starting tomorrow")
+    plan: list[PlanDay] = Field(description="One entry per day for 7 days, starting on the date in plan_starts")
     target_check: str = Field(
         "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
         "does to reach it, based on my own past days. Empty string if there are no targets.")
@@ -67,7 +67,7 @@ SCHEDULE_RULES = {
     "rugby": """- Fixed rugby training and matches in "my_schedule_next_7_days" stay in the plan as they are. \
 Plan gym, cardio and rest around them.
 - Avoid heavy lower-body work and hard intervals the day before rugby and two days before a match.""",
-    "offseason": """- "my_schedule_next_7_days" shows the days he wants to do gym, cardio or rest ("free" = you decide). \
+    "offseason": """- "my_schedule_next_7_days" shows the days he wants to do gym, cardio, gym+cardio or rest ("free" = you decide). \
 Keep those session types, but set how hard each one is from his recovery. Only swap a session for an \
 easier one or rest when his recovery is red or his notes mention pain.
 - Spread the load: no heavy lower-body gym the day before hard intervals, and at least one easy or rest day each week.""",
@@ -88,6 +88,19 @@ another season (with rugby); say so when that matters.
 {schedule_rules}
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
+- "my_training_profile" is his goal, the equipment in his gym, his experience and current lifts, \
+injuries and the cardio he can do. Only plan exercises that his equipment allows; if the equipment \
+list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
+current lifts when given, fit each gym session in "session_minutes", and work around his injuries. \
+Build the week as a program: balance push, pull, legs and core over the week and progress from \
+earlier plans instead of starting over each time.
+- He often does gym AND cardio on the same day ("gym+cardio" in his schedule): give both the \
+exercises and the run, say which comes first (usually gym first, then cardio, unless the cardio is \
+the key session), and count both in the day's load. Keep the cardio easy after heavy legs, and keep \
+the gym short or light when the cardio is intervals.
+- The plan starts on "plan_starts". When that is the selected day itself, it is today: he has \
+this morning's recovery and has not trained yet, unless "selected_day.workouts" already lists a \
+session, so plan the rest of today.
 - After a red recovery, keep the next day easy.
 - "my_recovery_targets" are the recovery scores he wants to wake up with on those days (usually because \
 he wants to train hard then). They come before the schedule: plan the load on the days before so he is \

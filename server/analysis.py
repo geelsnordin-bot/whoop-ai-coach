@@ -55,6 +55,8 @@ class Data:
     def day_type(self, date: str) -> str:
         """What I actually did that day (from tagged workouts), or 'rest'."""
         tags = {w["tag"] or "other" for w in self.workouts.get(date, [])}
+        if {"gym", "cardio"} <= tags and not tags & {"match", "rugby"}:
+            return "gym+cardio"
         for t in TYPE_PRIORITY:
             if t in tags:
                 if t == "gym":
@@ -188,9 +190,9 @@ class Data:
         out["hard_days_counted"] = len(hard)
         return out
 
-    def upcoming(self, date: str, n: int = 7) -> list[dict]:
+    def upcoming(self, date: str, n: int = 7, first: int = 1) -> list[dict]:
         out = []
-        for i in range(1, n + 1):
+        for i in range(first, first + n):
             d = _d(date) + dt.timedelta(days=i)
             out.append({"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()],
                         "fixed": self.schedule.get(d.weekday(), "free"),
@@ -239,9 +241,14 @@ class Data:
         return {"targets_checked": len(res), "met": sum(1 for r in res if r["met"]),
                 "missed": [r for r in res if not r["met"]][:5]}
 
-    def coach_context(self, date: str) -> dict:
+    def coach_context(self, date: str, start_today: bool = False) -> dict:
+        """start_today: the selected day is today, so the plan starts today (I check
+        my recovery in the morning and want to know what to do today)."""
+        first = 0 if start_today else 1
+        upcoming = self.upcoming(date, first=first)
         return {
-            "my_recovery_targets": {u["date"]: u["target_recovery"] for u in self.upcoming(date)
+            "plan_starts": upcoming[0]["date"],
+            "my_recovery_targets": {u["date"]: u["target_recovery"] for u in upcoming
                                     if u["target_recovery"] is not None},
             "my_recent_target_results": self.target_history(date),
             "selected_day": self.day_summary(date),
@@ -249,7 +256,7 @@ class Data:
             "similar_past_days": self.similar_days(date),
             "after_my_hard_days": self.after_hard_days(),
             "season": db.get_season(),
-            "my_schedule_next_7_days": self.upcoming(date),
+            "my_schedule_next_7_days": upcoming,
             "data_gaps": self.data_gaps(date),
             "recovery_zones": "green >= 67%, yellow 34-66%, red < 34%",
         }

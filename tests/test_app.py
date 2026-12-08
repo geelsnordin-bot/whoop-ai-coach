@@ -204,3 +204,48 @@ def test_routine_for_sleep_and_meals(client):
     from server import coach
     prompt = coach.system_prompt("offseason")
     assert "bedtime" in prompt and "Meals" in prompt
+
+
+def test_plan_starts_today_for_today(client):
+    # The test "today" is 2026-11-24: in the morning I want a plan for today, for older days from the day after.
+    assert client.get("/api/coach/context/2026-11-24").json()["plan_starts"] == "2026-11-24"
+    ctx = client.get("/api/coach/context/2026-11-22").json()
+    assert ctx["plan_starts"] == "2026-11-23"
+    assert ctx["my_schedule_next_7_days"][0]["date"] == "2026-11-23"
+
+
+def test_sync_due_only_when_connected_and_old(client, monkeypatch):
+    from server import db, main
+    assert main.sync_due() is False
+    db.set_setting("whoop_tokens", {"access_token": "x", "refresh_token": "y", "expires_at": 0})
+    assert main.sync_due() is True
+    db.set_setting("last_sync", main.now_local()[:16])
+    assert main.sync_due() is False
+
+
+def test_gym_and_cardio_on_one_day(client):
+    from server import coach, whoop
+    r = client.put("/api/schedule", json=[{"weekday": 0, "activity": "gym+cardio"}])
+    assert r.status_code == 200 and r.json()[0]["activity"] == "gym+cardio"
+    whoop._store({"2026-11-25": {"date": "2026-11-25", "recovery": 60, "strain": 14.0}}, [
+        {"id": "g1", "date": "2026-11-25", "start": "2026-11-25T17:00:00", "end_time": None, "sport_name": "Weightlifting",
+         "strain": 9.0, "avg_hr": 120, "max_hr": 160, "kilojoule": None, "distance_m": None, "tag": "gym", "note": "", "source": "whoop"},
+        {"id": "c1", "date": "2026-11-25", "start": "2026-11-25T18:15:00", "end_time": None, "sport_name": "Running",
+         "strain": 8.0, "avg_hr": 150, "max_hr": 170, "kilojoule": None, "distance_m": 5000, "tag": "cardio", "note": "", "source": "whoop"}])
+    assert client.get("/api/day/2026-11-25").json()["day"]["type"] == "gym+cardio"
+    day = coach.PlanDay(date="2026-11-30", weekday="Mon", type="gym+cardio", title="Gym + easy run", details="Gym first.",
+                        exercises=[coach.Exercise(name="Squat", sets=3, reps="5")],
+                        run=coach.Run(distance_km=4, pace_min_per_km="6:15", kind="easy run"),
+                        bedtime="22:30", wake_time="07:00")
+    assert day.run and day.exercises
+
+
+def test_training_profile_reaches_the_coach(client):
+    assert client.get("/api/profile").json()["equipment"] == ""
+    body = {"goal": "stronger for rugby", "equipment": "squat rack, dumbbells", "experience": "squat 140x5",
+            "injuries": "", "cardio": "treadmill", "session_minutes": 75}
+    assert client.put("/api/profile", json=body).status_code == 200
+    assert client.put("/api/profile", json={**body, "session_minutes": 5}).status_code == 400
+    ctx = client.get("/api/coach/context/2026-11-24").json()
+    assert ctx["my_training_profile"]["equipment"] == "squat rack, dumbbells"
+    assert ctx["my_training_profile"]["session_minutes"] == 75

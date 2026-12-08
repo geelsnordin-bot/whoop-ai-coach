@@ -104,7 +104,7 @@ def _token() -> str:
 
 def _get_all(path: str, start: dt.datetime) -> list[dict]:
     """GET a paginated collection from `start` until now."""
-    records, next_token = [], None
+    records, next_token, refreshed = [], None, False
     with httpx.Client(timeout=30) as client:
         for _ in range(200):  # safety stop
             params = {"limit": 25, "start": start.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
@@ -112,7 +112,10 @@ def _get_all(path: str, start: dt.datetime) -> list[dict]:
                 params["nextToken"] = next_token
             r = client.get(API + path, params=params, headers={"Authorization": f"Bearer {_token()}"})
             if r.status_code == 401:
+                if refreshed:  # a fresh token was also refused: stop instead of looping
+                    raise WhoopError("WHOOP refused access. Connect WHOOP again.")
                 _refresh(db.get_setting("whoop_tokens") or {})
+                refreshed = True
                 continue
             if r.status_code == 429:
                 time.sleep(int(r.headers.get("Retry-After", "5")))

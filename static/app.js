@@ -35,7 +35,11 @@ function toast(msg) {
   toast._t = setTimeout(() => (t.hidden = true), 3500);
 }
 
-const fmtSleep = (h) => (h == null ? "–" : `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`);
+const fmtSleep = (h) => {
+  if (h == null) return "–";
+  const m = Math.round(h * 60);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+};
 const fmtDate = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-GB", opts);
 const addDays = (iso, n) => {
@@ -44,8 +48,8 @@ const addDays = (iso, n) => {
   return d.toISOString().slice(0, 10);
 };
 const zoneOf = (r) => (r == null ? null : r >= 67 ? "green" : r >= 34 ? "yellow" : "red");
-const typeLabel = (t) => (t === "gym (heavy)" ? "gym+" : t === "free" ? "–" : t);
-const typeClass = (t) => "t-" + String(t).split(" ")[0];
+const typeLabel = (t) => (t === "gym (heavy)" ? "gym+" : t === "gym+cardio" ? "gym·run" : t === "free" ? "–" : t);
+const typeClass = (t) => (t === "gym+cardio" ? "t-combo" : "t-" + String(t).split(" ")[0]);
 
 // ---------- tabs ----------
 function showTab() {
@@ -447,13 +451,24 @@ async function loadSettings() {
   $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
   $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
 
+  const prof = await api("/api/profile");
+  const pf = ["goal", "equipment", "experience", "injuries", "cardio"];
+  pf.forEach((k) => ($("#p-" + k).value = prof[k] || ""));
+  $("#p-min").value = prof.session_minutes ?? "";
+  $("#p-save").onclick = async () => {
+    const body = Object.fromEntries(pf.map((k) => [k, $("#p-" + k).value]));
+    body.session_minutes = $("#p-min").value ? +$("#p-min").value : null;
+    await api("/api/profile", { method: "PUT", body });
+    toast("Training profile saved");
+  };
+
   $("#sched-title").textContent = off ? "My training week" : "My rugby schedule";
   $("#sched-help").textContent = off
     ? "The days you want to do gym, cardio or rest. The coach keeps them and sets how hard each one is."
     : "Fixed days. The coach plans gym, cardio and rest around these.";
   const choices = off
-    ? [["free", "Free (coach decides)"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest"]]
-    : [["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest (fixed)"]];
+    ? [["free", "Free (coach decides)"], ["gym", "Gym"], ["cardio", "Cardio"], ["gym+cardio", "Gym + cardio"], ["rest", "Rest"]]
+    : [["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["gym", "Gym"], ["cardio", "Cardio"], ["gym+cardio", "Gym + cardio"], ["rest", "Rest (fixed)"]];
   const sched = await api("/api/schedule");
   $("#schedule").innerHTML = sched
     .map((d) => `<label for="s${d.weekday}">${d.name}</label><select id="s${d.weekday}" data-wd="${d.weekday}">
@@ -489,4 +504,17 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
   if (!$("#tab-trends").hidden) loadTrends();
 });
 
-loadStatus().then(showTab).catch((e) => toast(e.message));
+async function autoSync() {
+  // Fresh WHOOP data when I open the app, without pressing "Sync now".
+  if (!state.status?.sync_due) return;
+  try {
+    const r = await api("/api/sync", { method: "POST" });
+    state.date = null;
+    await loadStatus();
+    if (r.days) showTab();
+  } catch (e) {
+    toast("WHOOP sync: " + e.message);
+  }
+}
+
+loadStatus().then(showTab).then(autoSync).catch((e) => toast(e.message));
