@@ -173,10 +173,13 @@ function renderHardDays(h) {
   const block = (title, g) =>
     `<h3 class="small">${title}</h3><div class="table-wrap"><table><tr><th>I did</th><th>Times</th><th>Recovery next morning</th><th>Red</th></tr>
     ${Object.entries(g)
-      .map(([k, v]) => `<tr><td class="${typeClass(k)}">${esc(typeLabel(k))}</td><td>${v.times}</td><td>${recCell(v.avg_recovery_next_morning)} avg</td><td>${v.red_mornings}</td></tr>`)
+      .map(([k, v]) => `<tr><td class="${typeClass(k)}">${esc(typeLabel(k))}</td><td>${v.times}</td><td>${recCell(v.avg_recovery_next_morning)} avg
+        <div class="muted small">${v.mornings.map((m) => `${fmtDate(m.date, { day: "numeric", month: "short" })}: ${Math.round(m.recovery)}%`).join(" · ")}</div></td><td>${v.red_mornings}</td></tr>`)
       .join("")}</table></div>`;
   $("#hard-days").innerHTML =
-    `<p class="muted small">Based on your last ${h.hard_days_counted} days with strain ≥ 17.</p>` +
+    `<p class="muted small">Your last ${h.hard_days_counted} days with day strain ≥ 17 (from WHOOP). For each one: what you did
+      1 and 2 days later (from your tagged sessions) and your WHOOP recovery the morning after that.</p>` +
+    (h.hard_days_counted < 5 ? `<p class="gaps small">Only ${h.hard_days_counted} hard day(s) so far: too few to draw conclusions. This gets more useful as you log more weeks.</p>` : "") +
     block("1 day after", h["1_day_after"]) + block("2 days after", h["2_days_after"]);
 }
 
@@ -264,7 +267,11 @@ async function loadTrends() {
   if (!window.Chart) {
     $("#trend-table").innerHTML = "<p class='muted'>Charts could not load.</p>";
   }
-  const rows = await api(`/api/days?n=${state.range}`);
+  const [rows, sum] = await Promise.all([api(`/api/days?n=${state.range}`), api("/api/strain-summary")]);
+  $("#strain-summary").innerHTML = sum.days_with_strain
+    ? `<h3>All my history</h3><p class="small">${sum.days_with_strain} days with strain, ${fmtDate(sum.first_date, { day: "numeric", month: "short", year: "numeric" })} – ${fmtDate(sum.last_date, { day: "numeric", month: "short", year: "numeric" })}. Highest: ${sum.max_strain}.</p>
+      <div class="kpis">${Object.entries(sum.at_least).map(([t, n]) => `<div class="kpi"><div class="kpi-value">${n}</div><div class="kpi-label">days ≥ ${t}</div></div>`).join("")}</div>`
+    : "";
   const labels = rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" }));
   const zoneColor = (r) => ({ green: css("--good"), yellow: css("--warn"), red: css("--bad") }[zoneOf(r)] || css("--muted"));
   const grid = css("--border"), ink = css("--text-2"), blue = css("--strain"), surface = css("--surface");
@@ -381,7 +388,7 @@ async function loadSettings() {
     e.target.textContent = "Syncing…";
     try {
       const r = await api("/api/sync", { method: "POST" });
-      toast(`Synced ${r.days} days and ${r.workouts} sessions`);
+      toast(`Synced ${r.days} days and ${r.workouts} sessions${r.full_history ? " (whole history)" : ""}`);
       state.date = null;
       await loadStatus();
       loadSettings();

@@ -249,3 +249,36 @@ def test_training_profile_reaches_the_coach(client):
     ctx = client.get("/api/coach/context/2026-11-24").json()
     assert ctx["my_training_profile"]["equipment"] == "squat rack, dumbbells"
     assert ctx["my_training_profile"]["session_minutes"] == 75
+
+
+def test_page_always_loads_the_current_script(client):
+    r = client.get("/")
+    assert r.headers["cache-control"] == "no-cache"
+    from server import main
+    assert f"/static/app.js?v={main.ASSET_VERSION}" in r.text
+    assert f"/static/style.css?v={main.ASSET_VERSION}" in r.text
+
+
+def test_hard_days_show_the_mornings_they_are_based_on(client):
+    h = client.get("/api/day/2026-11-24").json()["after_hard_days"]
+    rows = [v for label in ("1_day_after", "2_days_after") for v in h[label].values()]
+    assert rows and all(len(v["mornings"]) == min(v["times"], 5) for v in rows)
+    m = rows[0]["mornings"][0]
+    assert set(m) == {"date", "recovery"}
+
+
+def test_first_sync_gets_whole_history_then_only_recent(client, monkeypatch):
+    from server import db, whoop
+    starts = []
+    monkeypatch.setattr(whoop, "_get_all", lambda path, start: starts.append(start) or [])
+    assert whoop.sync()["full_history"] is True
+    assert min(starts).year == 2015
+    starts.clear()
+    assert whoop.sync()["full_history"] is False
+    assert min(starts).year >= 2026
+
+
+def test_strain_summary_counts_hard_days(client):
+    s = client.get("/api/strain-summary").json()
+    assert s["days_with_strain"] > 100
+    assert s["at_least"]["15"] >= s["at_least"]["16"] >= s["at_least"]["17"] > 0

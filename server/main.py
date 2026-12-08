@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -226,6 +226,11 @@ def day(date: str):
         "data_gaps": data.data_gaps(date),
         "plan": _plan_out(plan[0]) if plan else None,
     }
+
+
+@app.get("/api/strain-summary")
+def strain_summary():
+    return analysis.Data().strain_summary()
 
 
 @app.get("/api/workouts")
@@ -467,6 +472,22 @@ def _check_date(date: str) -> None:
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 
 
+def _asset_version() -> str:
+    """Changes whenever app.js or style.css changes, so phones and laptops never mix an
+    old cached script with a new page (that made the app look or work differently per device)."""
+    import hashlib
+    h = hashlib.sha1()
+    for name in ("app.js", "style.css"):
+        h.update((APP_DIR / "static" / name).read_bytes())
+    return h.hexdigest()[:10]
+
+
+ASSET_VERSION = _asset_version()
+
+
 @app.get("/")
 def index():
-    return FileResponse(APP_DIR / "static" / "index.html")
+    html = (APP_DIR / "static" / "index.html").read_text()
+    for name in ("app.js", "style.css"):
+        html = html.replace(f"/static/{name}\"", f"/static/{name}?v={ASSET_VERSION}\"")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
