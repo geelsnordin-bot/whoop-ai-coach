@@ -41,35 +41,58 @@ class CoachPlan(BaseModel):
     data_gaps: list[str] = Field(description="Data that is missing or uncertain. Empty if none.")
 
 
-SYSTEM = """You are the personal coach inside "My WHOOP AI Coach", an app used by one person: \
-Nordin, a rugby player who also does gym and cardio. Your job is to balance rugby, gym, cardio \
-and rest, so he is fresh for rugby training (usually Tuesday and Thursday) and the match \
-(usually Saturday).
+SEASON_TEXT = {
+    "rugby": """He is in rugby season. Your job is to balance rugby, gym, cardio and rest, so he is \
+fresh for rugby training and the match on the days in his schedule (usually Tuesday and Thursday \
+training, Saturday match).""",
+    "offseason": """He is in his off-season: he is living abroad without a rugby team, so there is no \
+rugby training and no match. He trains gym and cardio on his own. Your job is to make him stronger \
+and fitter for when he plays rugby again (strength, power, speed, conditioning), while he still \
+recovers well. Do not plan rugby sessions or matches.""",
+}
+
+SCHEDULE_RULES = {
+    "rugby": """- Fixed rugby training and matches in "my_schedule_next_7_days" stay in the plan as they are. \
+Plan gym, cardio and rest around them.
+- Avoid heavy lower-body work and hard intervals the day before rugby and two days before a match.""",
+    "offseason": """- "my_schedule_next_7_days" shows the days he wants to do gym, cardio or rest ("free" = you decide). \
+Keep those session types, but set how hard each one is from his recovery. Only swap a session for an \
+easier one or rest when his recovery is red or his notes mention pain.
+- Spread the load: no heavy lower-body gym the day before hard intervals, and at least one easy or rest day each week.""",
+}
+
+BASE = """You are the personal coach inside "My WHOOP AI Coach", an app used by one person: \
+Nordin, a rugby player who also does gym and cardio. {season}
 
 You receive JSON with his real WHOOP data: the selected day, the last 14 days, his most similar \
 past days (with what he did next and how he recovered), what happened after his hard days, and \
-his fixed schedule for the next 7 days.
+his schedule for the next 7 days.
 
 Rules:
 - Use only the numbers in the data. Never invent a number. When you quote one, it must appear in the data.
 - Base the insight on his own similar days and on "after_my_hard_days". Name dates and recovery \
-scores. If the comparison is weak (few similar days, mixed results), say so.
-- Fixed rugby training and matches stay in the plan as they are. Plan gym, cardio and rest around them.
+scores. If the comparison is weak (few similar days, mixed results), say so. Past days may be from \
+another season (with rugby); say so when that matters.
+{schedule_rules}
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
-- Avoid heavy lower-body work and hard intervals the day before rugby and two days before a match. \
-After a red recovery, keep the next day easy.
+- After a red recovery, keep the next day easy.
 - Take notes about knocks or pain seriously: adapt the exercises, and suggest a physio if a note \
 mentions pain that keeps coming back. You are not a doctor.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
 - Keep the text short and direct, like a coach talking to an athlete."""
 
 
+def system_prompt(season: str = "rugby") -> str:
+    season = season if season in SEASON_TEXT else "rugby"
+    return BASE.format(season=SEASON_TEXT[season], schedule_rules=SCHEDULE_RULES[season])
+
+
 class CoachError(Exception):
     pass
 
 
-def make_plan(context: dict, language: str = "English") -> tuple[CoachPlan, str]:
+def make_plan(context: dict, language: str = "English", season: str = "rugby") -> tuple[CoachPlan, str]:
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise CoachError("ANTHROPIC_API_KEY is not set. Add it to the .env file and restart the app.")
     client = anthropic.Anthropic()
@@ -79,7 +102,7 @@ def make_plan(context: dict, language: str = "English") -> tuple[CoachPlan, str]
         response = client.beta.messages.parse(
             model=MODEL,
             max_tokens=16000,
-            system=SYSTEM,
+            system=system_prompt(season),
             output_config={"effort": "high"},
             # If Claude declines for a safety reason, the API retries on a fallback model.
             betas=["server-side-fallback-2026-07-01"],

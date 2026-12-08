@@ -226,7 +226,8 @@ class Data:
             "last_14_days": self.recent_table(date),
             "similar_past_days": self.similar_days(date),
             "after_my_hard_days": self.after_hard_days(),
-            "fixed_schedule_next_7_days": self.upcoming(date),
+            "season": db.get_season(),
+            "my_schedule_next_7_days": self.upcoming(date),
             "data_gaps": self.data_gaps(date),
             "recovery_zones": "green >= 67%, yellow 34-66%, red < 34%",
         }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111110">
+  <meta name="theme-color" content="#0b0b0c">
   <title>WHOOP AI Coach</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/vendor/chart.umd.js"></script>
@@ -12,7 +12,7 @@
   <header class="top">
     <div>
       <div class="eyebrow">My WHOOP</div>
-      <h1>AI Coach</h1>
+      <h1 class="accent-title">AI <span class="accent">Coach</span></h1>
     </div>
     <span id="mode-badge" class="badge"></span>
   </header>
@@ -51,7 +51,7 @@
 
       <h2>Last 7 days</h2>
       <div class="week" id="week-past"></div>
-      <h2>Coming up <span class="muted small">(fixed schedule)</span></h2>
+      <h2>Coming up <span class="muted small" id="sched-label">(my schedule)</span></h2>
       <div class="week" id="week-next"></div>
 
       <div class="card coach" id="coach-card">
@@ -120,8 +120,17 @@
         <select id="lang"><option>English</option><option>Dutch</option></select></div>
       </div>
       <div class="card">
-        <h3>My rugby schedule</h3>
-        <p class="muted small">Fixed days. The coach plans gym, cardio and rest around these.</p>
+        <h3>Season and place</h3>
+        <div class="row"><label class="small" for="season" style="align-self:center">Season</label>
+        <select id="season"><option value="rugby">Rugby season (training + matches)</option>
+        <option value="offseason">Off-season / abroad (gym + cardio, no rugby)</option></select></div>
+        <div class="row"><label class="small" for="tz" style="align-self:center">Time zone</label>
+        <select id="tz"></select></div>
+        <p class="muted small" id="season-help"></p>
+      </div>
+      <div class="card">
+        <h3 id="sched-title">My rugby schedule</h3>
+        <p class="muted small" id="sched-help">Fixed days. The coach plans gym, cardio and rest around these.</p>
         <div id="schedule" class="sched"></div>
       </div>
     </section>

@@ -61,6 +61,7 @@ async function loadStatus() {
   const b = $("#mode-badge");
   b.textContent = state.status.mode === "whoop" ? "● WHOOP live" : "Demo data";
   b.classList.toggle("live", state.status.mode === "whoop");
+  $("#sched-label").textContent = state.status.season === "offseason" ? "(my training week · off-season)" : "(rugby schedule)";
   if (!state.date) state.date = state.status.latest_date || state.status.today;
 }
 
@@ -231,7 +232,7 @@ async function loadTrends() {
   const rows = await api(`/api/days?n=${state.range}`);
   const labels = rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" }));
   const zoneColor = (r) => ({ green: css("--good"), yellow: css("--warn"), red: css("--bad") }[zoneOf(r)] || css("--muted"));
-  const grid = css("--border"), ink = css("--text-2"), blue = css("--accent"), surface = css("--surface");
+  const grid = css("--border"), ink = css("--text-2"), blue = css("--strain"), surface = css("--surface");
 
   const base = (extra = {}) => ({
     responsive: true, maintainAspectRatio: false, animation: false,
@@ -376,11 +377,36 @@ async function loadSettings() {
     toast("Coach language: " + e.target.value);
   };
 
+  const off = s.season === "offseason";
+  $("#season").value = s.season;
+  $("#season-help").textContent = off
+    ? "Off-season: the coach plans no rugby and builds strength and fitness for when you play again."
+    : "Rugby season: the coach plans gym, cardio and rest around your rugby training and matches.";
+  $("#season").onchange = async (e) => {
+    await api("/api/settings", { method: "PUT", body: { season: e.target.value } });
+    toast(e.target.value === "offseason" ? "Off-season mode on" : "Rugby season mode on");
+    await loadStatus();
+    loadSettings();
+  };
+  $("#tz").innerHTML = [...new Set([s.timezone, ...s.timezones])]
+    .map((z) => `<option ${z === s.timezone ? "selected" : ""}>${esc(z)}</option>`).join("");
+  $("#tz").onchange = async (e) => {
+    await api("/api/settings", { method: "PUT", body: { timezone: e.target.value } });
+    toast("Time zone: " + e.target.value);
+    await loadStatus();
+  };
+
+  $("#sched-title").textContent = off ? "My training week" : "My rugby schedule";
+  $("#sched-help").textContent = off
+    ? "The days you want to do gym, cardio or rest. The coach keeps them and sets how hard each one is."
+    : "Fixed days. The coach plans gym, cardio and rest around these.";
+  const choices = off
+    ? [["free", "Free (coach decides)"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest"]]
+    : [["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest (fixed)"]];
   const sched = await api("/api/schedule");
   $("#schedule").innerHTML = sched
     .map((d) => `<label for="s${d.weekday}">${d.name}</label><select id="s${d.weekday}" data-wd="${d.weekday}">
-      ${[["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["rest", "Rest (fixed)"]]
-        .map(([v, l]) => `<option value="${v}" ${v === d.activity ? "selected" : ""}>${l}</option>`).join("")}</select>`)
+      ${choices.map(([v, l]) => `<option value="${v}" ${v === d.activity ? "selected" : ""}>${l}</option>`).join("")}</select>`)
     .join("");
   $$("#schedule select").forEach((el) => (el.onchange = async () => {
     await api("/api/schedule", { method: "PUT", body: [{ weekday: +el.dataset.wd, activity: el.value }] });

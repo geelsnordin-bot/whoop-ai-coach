@@ -7,6 +7,11 @@ cardio, compares a day with my own similar past days, and asks Claude for a conc
 plan: exercises with sets and reps, run distance and pace, rest days, all around my
 rugby schedule (training Tue + Thu, match Sat).
 
+**Two seasons.** In *rugby season* the coach plans around fixed training and matches. In
+*off-season / abroad* (right now I live in Korea without a rugby team) I set my own gym and
+cardio days and the coach builds strength and fitness for when I play again. Switch in
+**Settings → Season and place**; each season keeps its own week. The time zone is set there too.
+
 Without keys the app runs on **demo data** (120 realistic days, including the example
 from the proposal: Sat 21 Nov match with strain 18.2, Sun 22 Nov recovery 38%).
 
@@ -86,7 +91,7 @@ Zet sleutels nooit in de code of op GitHub. `.env` staat in `.gitignore`.
 ## How it works
 
 ```
-WHOOP API ──► SQLite (days, workouts, my tags + notes, rugby schedule)
+WHOOP API ──► SQLite (days, workouts, my tags + notes, my week per season)
                  │
                  ├─► Dashboard: recovery, strain, sleep, HRV vs my 14-day baseline, trends
                  │
@@ -137,5 +142,5 @@ the model declines a request for a safety reason, the API retries it on a fallba
 | `WHOOP_REDIRECT_URI` | `<RENDER_EXTERNAL_URL>/auth/whoop/callback` on Render, else `http://localhost:8000/auth/whoop/callback` |
 | `APP_PASSWORD` | none (no password; always set one online) |
 | `DATABASE_URL` | none (SQLite) |
-| `APP_TIMEZONE` | `Europe/Amsterdam` |
+| `APP_TIMEZONE` | `Europe/Amsterdam` (render.yaml: `Asia/Seoul`); the time zone picked in Settings wins |
 | `DB_PATH` | `data/coach.db` |
