@@ -23,6 +23,12 @@ class Run(BaseModel):
     kind: str = Field(description="e.g. 'easy run', 'intervals 6x400 m', 'bike'")
 
 
+class Meal(BaseModel):
+    time: str = Field(description="Clock time, e.g. '07:30'")
+    name: str = Field(description="e.g. 'Breakfast', 'Pre-workout snack', 'Dinner'")
+    what: str = Field(description="Simple food suggestion with the focus, e.g. 'Rice, chicken, vegetables (carbs + 40 g protein)'")
+
+
 class PlanDay(BaseModel):
     date: str
     weekday: str
@@ -31,6 +37,9 @@ class PlanDay(BaseModel):
     exercises: list[Exercise] = Field(default_factory=list, description="For gym days only")
     run: Optional[Run] = Field(None, description="For cardio days only")
     details: str = Field(description="One or two sentences: how hard, what to watch for")
+    bedtime: str = Field(description="When to go to bed the evening of this day, e.g. '22:45'")
+    wake_time: str = Field(description="When to get up this day, e.g. '07:00'")
+    meals: list[Meal] = Field(default_factory=list, description="3-5 meals and snacks with times for this day")
 
 
 class CoachPlan(BaseModel):
@@ -38,6 +47,9 @@ class CoachPlan(BaseModel):
     headline: str = Field(description="One sentence: what to do tomorrow")
     insight: str = Field(description="What my own past similar days show, quoting the real numbers and dates")
     plan: list[PlanDay] = Field(description="One entry per day for the next 7 days, starting tomorrow")
+    target_check: str = Field(
+        "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
+        "does to reach it, based on my own past days. Empty string if there are no targets.")
     data_gaps: list[str] = Field(description="Data that is missing or uncertain. Empty if none.")
 
 
@@ -77,8 +89,21 @@ another season (with rugby); say so when that matters.
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
 - After a red recovery, keep the next day easy.
+- "my_recovery_targets" are the recovery scores he wants to wake up with on those days (usually because \
+he wants to train hard then). They come before the schedule: plan the load on the days before so he is \
+likely to reach them, using his similar days and "after_my_hard_days" as evidence. If a target looks \
+unrealistic from his own data, say so and give the best plan anyway. "my_recent_target_results" shows how \
+often recent targets were met; learn from the misses.
 - Take notes about knocks or pain seriously: adapt the exercises, and suggest a physio if a note \
 mentions pain that keeps coming back. You are not a doctor.
+- Sleep: give each day a bedtime and wake-up time. Start from "my_routine" (usual wake-up time) and \
+his real sleep hours; look in his own data for how much sleep came before his green days. Go to bed \
+earlier before recovery targets and hard sessions, and keep the times regular (within about 30 minutes).
+- Meals: give each day 3-5 meals or snacks with clock times, timed around his training time in \
+"my_routine" (a meal 2-3 hours before, protein and carbs within 1-2 hours after). More carbohydrates \
+on hard days, less on rest days, protein spread over the day (about 1.6-2.2 g per kg if his weight is \
+given, then quote grams). Simple, normal food he can buy anywhere. No supplements except protein \
+powder or creatine as an option. You are not a dietitian: keep it general.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
 - Keep the text short and direct, like a coach talking to an athlete."""
 

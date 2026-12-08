@@ -216,7 +216,6 @@ def sync(days_back: int = 120) -> dict:
     workouts = _get_all("/v2/activity/workout", start)
     days, out_w = map_records(cycles, recoveries, sleeps, workouts)
     _store(days, out_w)
-    db.set_setting("last_sync", dt.datetime.now().isoformat(timespec="minutes"))
     return {"days": len(days), "workouts": len(out_w), "cycles": len(cycles)}
 
 

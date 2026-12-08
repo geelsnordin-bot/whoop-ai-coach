@@ -9,13 +9,21 @@ const ZONE_LABEL = { green: "Green", yellow: "Yellow", red: "Red" };
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new Error("No connection to the app. Check your internet and try again.");
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
+    throw new Error(detail || `Error ${res.status}`);
+  }
   return data;
 }
 
@@ -100,19 +108,35 @@ async function loadDay() {
       const zz = ZONE[zoneOf(w.recovery)];
       return `<div class="wd clickable ${w.date === date ? "sel" : ""}" data-date="${w.date}" title="${esc(w.date)}">
         <b>${w.weekday}</b><span class="t ${typeClass(w.type)}">${esc(typeLabel(w.type))}</span>
-        <span class="r">${w.recovery != null ? `<i class="rdot ${zz}"></i>${w.recovery}` : "–"}</span></div>`;
+        <span class="r">${w.recovery != null ? `<i class="rdot ${zz}"></i>${w.recovery}` : "–"}</span>${targetBadge(w.target)}</div>`;
     })
     .join("");
   $$("#week-past .wd").forEach((el) => (el.onclick = () => setDate(el.dataset.date)));
   $("#week-next").innerHTML = d.upcoming
     .map((u) => `<div class="wd"><b>${u.weekday}</b><span class="t ${typeClass(u.fixed)}">${esc(typeLabel(u.fixed))}</span>
-      <span class="r">${fmtDate(u.date, { day: "numeric" })}</span></div>`)
+      <span class="r">${fmtDate(u.date, { day: "numeric" })}</span>
+      <input class="tgt" type="number" inputmode="numeric" min="1" max="100" placeholder="–"
+        aria-label="Recovery target ${esc(u.date)}" data-date="${esc(u.date)}" value="${u.target_recovery ?? ""}"></div>`)
     .join("");
+  $$("#week-next .tgt").forEach((el) => (el.onchange = async () => {
+    const v = el.value.trim();
+    const n = v === "" ? null : Math.round(+v);
+    if (n != null && !(n >= 1 && n <= 100)) { toast("Target must be 1–100%"); return; }
+    await api(`/api/targets/${el.dataset.date}`, { method: "PUT", body: { recovery: n } });
+    toast(n == null ? "Target removed" : `Target ${fmtDate(el.dataset.date)}: ${n}% recovery`);
+  }));
 
   renderPlan(d.plan, d.data_gaps);
   renderSimilar(d.similar_days);
   renderHardDays(d.after_hard_days);
   $("#day-note").value = day.note || "";
+}
+
+function targetBadge(t) {
+  if (!t) return "";
+  const mark = t.met == null ? "" : t.met ? " ✓" : " ✗";
+  const cls = t.met == null ? "" : t.met ? "hit" : "miss";
+  return `<span class="tg ${cls}" title="Target ${t.target}%">🎯${t.target}${mark}</span>`;
 }
 
 function setDate(date) {
@@ -174,14 +198,21 @@ function planHtml(plan) {
         what += `<ul>${p.exercises.map((e) => `<li>${esc(e.name)} ${e.sets}×${esc(e.reps)}${e.load ? ` <span class="muted">(${esc(e.load)})</span>` : ""}</li>`).join("")}</ul>`;
       if (p.run)
         what += `<div>${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>`;
+      let extra = "";
+      if (p.bedtime || p.wake_time)
+        extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
+      if (p.meals && p.meals.length)
+        extra += `<details class="meals"><summary>🍽 Meals (${p.meals.length})</summary><ul>${p.meals
+          .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}</li>`).join("")}</ul></details>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
-        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div></div></div>`;
+        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })
     .join("");
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
-    <p class="insight">${esc(plan.insight)}</p>${days}${gaps}
+    <p class="insight">${esc(plan.insight)}</p>
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 
@@ -361,7 +392,15 @@ async function loadSettings() {
     loadSettings();
   });
   $("#reset-demo").onclick = async () => {
-    await api("/api/demo/reset", { method: "POST" });
+    const real = s.mode === "whoop";
+    if (real && !confirm("This deletes your synced WHOOP data and your own session tags and notes. " +
+      "A new sync brings the WHOOP numbers back, but not your tags and notes. Continue?")) return;
+    try {
+      await api("/api/demo/reset" + (real ? "?confirm=true" : ""), { method: "POST" });
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
     state.date = null;
     await loadStatus();
     toast("Demo data loaded");
@@ -396,6 +435,18 @@ async function loadSettings() {
     await loadStatus();
   };
 
+  const r = s.routine;
+  $("#wake").value = r.wake_time;
+  $("#train").value = r.training_time;
+  $("#weight").value = r.weight_kg ?? "";
+  const saveRoutine = async (body, label) => {
+    await api("/api/settings", { method: "PUT", body });
+    toast(label);
+  };
+  $("#wake").onchange = (e) => e.target.value && saveRoutine({ wake_time: e.target.value }, "Wake-up time saved");
+  $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
+  $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
+
   $("#sched-title").textContent = off ? "My training week" : "My rugby schedule";
   $("#sched-help").textContent = off
     ? "The days you want to do gym, cardio or rest. The coach keeps them and sets how hard each one is."
@@ -429,6 +480,11 @@ $$("#range button").forEach((b) => (b.onclick = () => {
   loadTrends();
 }));
 window.addEventListener("hashchange", showTab);
+// Any failed save or load that is not handled on the spot still shows a message,
+// so nothing fails silently (a note, feedback or schedule change that did not save).
+window.addEventListener("unhandledrejection", (e) => {
+  toast("Not saved / not loaded: " + (e.reason?.message || e.reason || "unknown error"));
+});
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (!$("#tab-trends").hidden) loadTrends();
 });
