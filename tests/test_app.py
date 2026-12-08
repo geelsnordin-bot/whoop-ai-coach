@@ -249,3 +249,11 @@ def test_training_profile_reaches_the_coach(client):
     ctx = client.get("/api/coach/context/2026-11-24").json()
     assert ctx["my_training_profile"]["equipment"] == "squat rack, dumbbells"
     assert ctx["my_training_profile"]["session_minutes"] == 75
+
+
+def test_page_always_loads_the_current_script(client):
+    r = client.get("/")
+    assert r.headers["cache-control"] == "no-cache"
+    from server import main
+    assert f"/static/app.js?v={main.ASSET_VERSION}" in r.text
+    assert f"/static/style.css?v={main.ASSET_VERSION}" in r.text
