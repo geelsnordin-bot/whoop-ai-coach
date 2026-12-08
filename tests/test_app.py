@@ -257,3 +257,11 @@ def test_page_always_loads_the_current_script(client):
     from server import main
     assert f"/static/app.js?v={main.ASSET_VERSION}" in r.text
     assert f"/static/style.css?v={main.ASSET_VERSION}" in r.text
+
+
+def test_hard_days_show_the_mornings_they_are_based_on(client):
+    h = client.get("/api/day/2026-11-24").json()["after_hard_days"]
+    rows = [v for label in ("1_day_after", "2_days_after") for v in h[label].values()]
+    assert rows and all(len(v["mornings"]) == min(v["times"], 5) for v in rows)
+    m = rows[0]["mornings"][0]
+    assert set(m) == {"date", "recovery"}

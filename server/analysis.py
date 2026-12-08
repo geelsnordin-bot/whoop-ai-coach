@@ -177,13 +177,13 @@ class Data:
                 choice_day, check_day = self.shift(d, offset), self.shift(d, offset + 1)
                 rec = (self.days.get(check_day) or {}).get("recovery")
                 if rec is not None and choice_day in self.days:
-                    groups.setdefault(self.day_type(choice_day), []).append((d, rec))
+                    groups.setdefault(self.day_type(choice_day), []).append((check_day, rec))
             out[label] = {
                 choice: {
                     "times": len(v),
                     "avg_recovery_next_morning": _r(mean(r for _, r in v), 0),
                     "red_mornings": sum(1 for _, r in v if r < 34),
-                    "hard_day_dates": [d for d, _ in v][-5:],
+                    "mornings": [{"date": d, "recovery": r} for d, r in v][-5:],
                 }
                 for choice, v in sorted(groups.items())
             }
