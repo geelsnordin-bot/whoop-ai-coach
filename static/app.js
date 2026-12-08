@@ -108,19 +108,35 @@ async function loadDay() {
       const zz = ZONE[zoneOf(w.recovery)];
       return `<div class="wd clickable ${w.date === date ? "sel" : ""}" data-date="${w.date}" title="${esc(w.date)}">
         <b>${w.weekday}</b><span class="t ${typeClass(w.type)}">${esc(typeLabel(w.type))}</span>
-        <span class="r">${w.recovery != null ? `<i class="rdot ${zz}"></i>${w.recovery}` : "–"}</span></div>`;
+        <span class="r">${w.recovery != null ? `<i class="rdot ${zz}"></i>${w.recovery}` : "–"}</span>${targetBadge(w.target)}</div>`;
     })
     .join("");
   $$("#week-past .wd").forEach((el) => (el.onclick = () => setDate(el.dataset.date)));
   $("#week-next").innerHTML = d.upcoming
     .map((u) => `<div class="wd"><b>${u.weekday}</b><span class="t ${typeClass(u.fixed)}">${esc(typeLabel(u.fixed))}</span>
-      <span class="r">${fmtDate(u.date, { day: "numeric" })}</span></div>`)
+      <span class="r">${fmtDate(u.date, { day: "numeric" })}</span>
+      <input class="tgt" type="number" inputmode="numeric" min="1" max="100" placeholder="–"
+        aria-label="Recovery target ${esc(u.date)}" data-date="${esc(u.date)}" value="${u.target_recovery ?? ""}"></div>`)
     .join("");
+  $$("#week-next .tgt").forEach((el) => (el.onchange = async () => {
+    const v = el.value.trim();
+    const n = v === "" ? null : Math.round(+v);
+    if (n != null && !(n >= 1 && n <= 100)) { toast("Target must be 1–100%"); return; }
+    await api(`/api/targets/${el.dataset.date}`, { method: "PUT", body: { recovery: n } });
+    toast(n == null ? "Target removed" : `Target ${fmtDate(el.dataset.date)}: ${n}% recovery`);
+  }));
 
   renderPlan(d.plan, d.data_gaps);
   renderSimilar(d.similar_days);
   renderHardDays(d.after_hard_days);
   $("#day-note").value = day.note || "";
+}
+
+function targetBadge(t) {
+  if (!t) return "";
+  const mark = t.met == null ? "" : t.met ? " ✓" : " ✗";
+  const cls = t.met == null ? "" : t.met ? "hit" : "miss";
+  return `<span class="tg ${cls}" title="Target ${t.target}%">🎯${t.target}${mark}</span>`;
 }
 
 function setDate(date) {
@@ -189,7 +205,8 @@ function planHtml(plan) {
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
-    <p class="insight">${esc(plan.insight)}</p>${days}${gaps}
+    <p class="insight">${esc(plan.insight)}</p>
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 

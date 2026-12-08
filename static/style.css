@@ -173,3 +173,11 @@ th { font-size: 13px; }
   .kpi-value { font-size: 26px; }
   .kpi-hero .kpi-value { font-size: 58px; }
 }
+
+/* recovery targets */
+.wd .tgt { width: calc(100% - 8px); margin-top: 6px; padding: 3px 0; text-align: center; font: inherit; font-size: 13px;
+  background: var(--bg, transparent); color: var(--text); border: 1px solid var(--border); border-radius: 6px; -moz-appearance: textfield; }
+.wd .tgt::-webkit-outer-spin-button, .wd .tgt::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.wd .tg { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.wd .tg.hit { color: var(--good); }
+.wd .tg.miss { color: var(--bad); }

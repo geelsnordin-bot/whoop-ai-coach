@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS plans (
     rating INTEGER,                 -- 1 = useful, -1 = wrong
     feedback TEXT
 );
+CREATE TABLE IF NOT EXISTS targets (
+    date TEXT PRIMARY KEY,
+    recovery INTEGER                -- the recovery % I want to wake up with that day
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT

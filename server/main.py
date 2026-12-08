@@ -172,7 +172,8 @@ def day(date: str):
         "day": data.day_summary(date),
         "week": [{"date": data.shift(date, i), "weekday": analysis.WEEKDAYS[(dt.date.fromisoformat(date)
                   + dt.timedelta(days=i)).weekday()], "type": data.day_type(data.shift(date, i)),
-                  "recovery": (data.days.get(data.shift(date, i)) or {}).get("recovery")}
+                  "recovery": (data.days.get(data.shift(date, i)) or {}).get("recovery"),
+                  "target": data.target_result(data.shift(date, i))}
                  for i in range(-6, 1)],
         "upcoming": data.upcoming(date),
         "similar_days": data.similar_days(date),
@@ -241,6 +242,25 @@ def put_schedule(items: list[ScheduleItem]):
 
 
 # ---- coach ---------------------------------------------------------------------
+
+class Target(BaseModel):
+    recovery: Optional[int] = None
+
+
+@app.put("/api/targets/{date}")
+def put_target(date: str, t: Target):
+    """The recovery % I want to have on a day. Empty (null) removes the target."""
+    _check_date(date)
+    with db.session() as c:
+        if t.recovery is None:
+            c.execute("DELETE FROM targets WHERE date = ?", (date,))
+        else:
+            if not 1 <= t.recovery <= 100:
+                raise HTTPException(400, "target recovery must be between 1 and 100")
+            c.execute("INSERT INTO targets VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET recovery = excluded.recovery",
+                      (date, t.recovery))
+    return {"date": date, "recovery": t.recovery}
+
 
 class CoachRequest(BaseModel):
     date: str

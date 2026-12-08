@@ -170,3 +170,22 @@ def test_plan_time_is_in_my_time_zone(client, monkeypatch):
     stamp = main.now_local()
     seoul = dt.datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
     assert abs((dt.datetime.fromisoformat(stamp) - seoul).total_seconds()) < 60
+
+
+def test_recovery_targets(client):
+    # A target for a coming day reaches the coach; a past target shows met / missed.
+    assert client.put("/api/targets/2026-11-28", json={"recovery": 70}).status_code == 200
+    assert client.put("/api/targets/2026-11-22", json={"recovery": 60}).status_code == 200  # demo: 38%
+    assert client.put("/api/targets/2026-11-28", json={"recovery": 150}).status_code == 400
+    ctx = client.get("/api/coach/context/2026-11-24").json()
+    assert ctx["my_recovery_targets"] == {"2026-11-28": 70}
+    assert ctx["my_recent_target_results"]["targets_checked"] == 1
+    assert ctx["my_recent_target_results"]["met"] == 0
+    week = client.get("/api/day/2026-11-24").json()["week"]
+    sat = next(w for w in week if w["date"] == "2026-11-22")
+    assert sat["target"] == {"target": 60, "actual": 38, "met": False}
+    up = client.get("/api/day/2026-11-24").json()["upcoming"]
+    assert next(u for u in up if u["date"] == "2026-11-28")["target_recovery"] == 70
+    # Empty removes it.
+    client.put("/api/targets/2026-11-28", json={"recovery": None})
+    assert client.get("/api/coach/context/2026-11-24").json()["my_recovery_targets"] == {}
