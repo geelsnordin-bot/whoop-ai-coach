@@ -148,3 +148,15 @@ def test_timezone_setting(client):
     assert client.put("/api/settings", json={"timezone": "Asia/Seoul"}).status_code == 200
     assert main.timezone() == "Asia/Seoul"
     assert client.get("/api/status").json()["timezone"] == "Asia/Seoul"
+
+
+def test_demo_reset_needs_confirm_with_real_data(client):
+    from server import db, whoop
+    whoop._store({"2026-11-24": {"date": "2026-11-24", "recovery": 70, "strain": 9.0}}, [])
+    r = client.post("/api/demo/reset")
+    assert r.status_code == 409
+    assert db.rows("SELECT 1 FROM days WHERE source = 'whoop'")
+    assert client.post("/api/demo/reset?confirm=true").status_code == 200
+    assert not db.rows("SELECT 1 FROM days WHERE source = 'whoop'")
+    # Demo data alone can be reset without confirming.
+    assert client.post("/api/demo/reset").status_code == 200

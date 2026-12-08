@@ -328,8 +328,12 @@ def whoop_disconnect():
 
 
 @app.post("/api/demo/reset")
-def demo_reset():
-    """Back to sample data (also removes synced WHOOP rows)."""
+def demo_reset(confirm: bool = False):
+    """Back to sample data (also removes synced WHOOP rows).
+    With real WHOOP data in the database this deletes my own tags and notes too,
+    so it only runs when the request explicitly confirms it."""
+    if not confirm and db.rows("SELECT 1 FROM days WHERE source = 'whoop' LIMIT 1"):
+        raise HTTPException(409, "This deletes your WHOOP data and your own tags and notes. Confirm to continue.")
     with db.session() as c:
         c.execute("DELETE FROM days")
         c.execute("DELETE FROM workouts")

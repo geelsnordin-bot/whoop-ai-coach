@@ -361,7 +361,15 @@ async function loadSettings() {
     loadSettings();
   });
   $("#reset-demo").onclick = async () => {
-    await api("/api/demo/reset", { method: "POST" });
+    const real = s.mode === "whoop";
+    if (real && !confirm("This deletes your synced WHOOP data and your own session tags and notes. " +
+      "A new sync brings the WHOOP numbers back, but not your tags and notes. Continue?")) return;
+    try {
+      await api("/api/demo/reset" + (real ? "?confirm=true" : ""), { method: "POST" });
+    } catch (err) {
+      toast(err.message);
+      return;
+    }
     state.date = null;
     await loadStatus();
     toast("Demo data loaded");
