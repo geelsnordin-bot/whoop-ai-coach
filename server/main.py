@@ -82,6 +82,15 @@ def timezone() -> str:
     return saved or os.environ.get("APP_TIMEZONE", "Europe/Amsterdam")
 
 
+def now_local() -> str:
+    """Current time where I am (the app's time zone), e.g. '2026-12-08T15:04:05'."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo(timezone())).replace(tzinfo=None).isoformat(timespec="seconds")
+    except Exception:
+        return dt.datetime.now().isoformat(timespec="seconds")
+
+
 def today() -> str:
     try:
         from zoneinfo import ZoneInfo
@@ -110,13 +119,32 @@ def status():
         "season": db.get_season(),
         "timezone": timezone(),
         "timezones": TIMEZONES,
+        "routine": routine(),
     }
+
+
+DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None}
+
+
+def routine() -> dict:
+    """My usual day, so the coach can set bed and meal times."""
+    return {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
 
 
 class Settings(BaseModel):
     language: Optional[str] = None
     season: Optional[str] = None
     timezone: Optional[str] = None
+    wake_time: Optional[str] = None
+    training_time: Optional[str] = None
+    weight_kg: Optional[float] = None
+
+
+def _check_time(t: str) -> str:
+    try:
+        return dt.time.fromisoformat(t).strftime("%H:%M")
+    except ValueError:
+        raise HTTPException(400, "time must be HH:MM")
 
 
 @app.put("/api/settings")
@@ -136,6 +164,17 @@ def put_settings(s: Settings):
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, "unknown timezone")
         db.set_setting("timezone", s.timezone)
+    r = routine()
+    if s.wake_time is not None:
+        r["wake_time"] = _check_time(s.wake_time)
+    if s.training_time is not None:
+        r["training_time"] = _check_time(s.training_time)
+    if s.weight_kg is not None:
+        if not 30 <= s.weight_kg <= 200:
+            raise HTTPException(400, "weight must be between 30 and 200 kg")
+        r["weight_kg"] = round(s.weight_kg, 1)
+    if r != routine():
+        db.set_setting("routine", r)
     return {"ok": True}
 
 
@@ -163,7 +202,8 @@ def day(date: str):
         "day": data.day_summary(date),
         "week": [{"date": data.shift(date, i), "weekday": analysis.WEEKDAYS[(dt.date.fromisoformat(date)
                   + dt.timedelta(days=i)).weekday()], "type": data.day_type(data.shift(date, i)),
-                  "recovery": (data.days.get(data.shift(date, i)) or {}).get("recovery")}
+                  "recovery": (data.days.get(data.shift(date, i)) or {}).get("recovery"),
+                  "target": data.target_result(data.shift(date, i))}
                  for i in range(-6, 1)],
         "upcoming": data.upcoming(date),
         "similar_days": data.similar_days(date),
@@ -233,6 +273,25 @@ def put_schedule(items: list[ScheduleItem]):
 
 # ---- coach ---------------------------------------------------------------------
 
+class Target(BaseModel):
+    recovery: Optional[int] = None
+
+
+@app.put("/api/targets/{date}")
+def put_target(date: str, t: Target):
+    """The recovery % I want to have on a day. Empty (null) removes the target."""
+    _check_date(date)
+    with db.session() as c:
+        if t.recovery is None:
+            c.execute("DELETE FROM targets WHERE date = ?", (date,))
+        else:
+            if not 1 <= t.recovery <= 100:
+                raise HTTPException(400, "target recovery must be between 1 and 100")
+            c.execute("INSERT INTO targets VALUES (?, ?) ON CONFLICT(date) DO UPDATE SET recovery = excluded.recovery",
+                      (date, t.recovery))
+    return {"date": date, "recovery": t.recovery}
+
+
 class CoachRequest(BaseModel):
     date: str
 
@@ -249,13 +308,14 @@ def make_plan(req: CoachRequest):
     if req.date not in data.days:
         raise HTTPException(400, f"No WHOOP data for {req.date}.")
     context = data.coach_context(req.date)
+    context["my_routine"] = routine()
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
-                        (req.date, dt.datetime.now().isoformat(timespec="seconds"), model,
+                        (req.date, now_local(), model,
                          plan.model_dump_json()))
         pid = cur.fetchone()["id"]
     return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
@@ -265,7 +325,7 @@ def make_plan(req: CoachRequest):
 def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
-    return analysis.Data().coach_context(date)
+    return {**analysis.Data().coach_context(date), "my_routine": routine()}
 
 
 @app.get("/api/plans")
@@ -306,6 +366,7 @@ def whoop_callback(code: str = "", state: str = "", error: str = ""):
     try:
         whoop.exchange_code(code, state)
         whoop.sync()
+        db.set_setting("last_sync", now_local()[:16])
     except whoop.WhoopError as e:
         return RedirectResponse(f"/#settings?whoop_error={str(e)[:120]}")
     return RedirectResponse("/#today?synced=1")
@@ -316,9 +377,11 @@ def sync():
     if not whoop.connected():
         raise HTTPException(400, "WHOOP is not connected.")
     try:
-        return whoop.sync()
+        result = whoop.sync()
     except whoop.WhoopError as e:
         raise HTTPException(502, str(e))
+    db.set_setting("last_sync", now_local()[:16])
+    return result
 
 
 @app.post("/api/whoop/disconnect")
@@ -328,8 +391,12 @@ def whoop_disconnect():
 
 
 @app.post("/api/demo/reset")
-def demo_reset():
-    """Back to sample data (also removes synced WHOOP rows)."""
+def demo_reset(confirm: bool = False):
+    """Back to sample data (also removes synced WHOOP rows).
+    With real WHOOP data in the database this deletes my own tags and notes too,
+    so it only runs when the request explicitly confirms it."""
+    if not confirm and db.rows("SELECT 1 FROM days WHERE source = 'whoop' LIMIT 1"):
+        raise HTTPException(409, "This deletes your WHOOP data and your own tags and notes. Confirm to continue.")
     with db.session() as c:
         c.execute("DELETE FROM days")
         c.execute("DELETE FROM workouts")

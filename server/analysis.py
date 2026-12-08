@@ -38,6 +38,16 @@ class Data:
             self.workouts.setdefault(w["date"], []).append(w)
         self.notes = {r["date"]: r["note"] for r in db.rows("SELECT * FROM day_notes") if r["note"]}
         self.schedule = db.get_schedule()
+        self.targets = {r["date"]: r["recovery"] for r in db.rows("SELECT * FROM targets")
+                        if r["recovery"] is not None}
+
+    def target_result(self, date: str) -> dict | None:
+        """My recovery target for a day and, once the day has data, whether I reached it."""
+        if date not in self.targets:
+            return None
+        rec = (self.days.get(date) or {}).get("recovery")
+        return {"target": self.targets[date], "actual": rec,
+                "met": None if rec is None else rec >= self.targets[date]}
 
     def latest_date(self) -> str | None:
         return max(self.days) if self.days else None
@@ -183,7 +193,8 @@ class Data:
         for i in range(1, n + 1):
             d = _d(date) + dt.timedelta(days=i)
             out.append({"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()],
-                        "fixed": self.schedule.get(d.weekday(), "free")})
+                        "fixed": self.schedule.get(d.weekday(), "free"),
+                        "target_recovery": self.targets.get(d.isoformat())})
         return out
 
     def recent_table(self, date: str, n: int = 14) -> list[dict]:
@@ -195,6 +206,7 @@ class Data:
                         "recovery": r and r["recovery"], "hrv": r and r["hrv"],
                         "strain": r and r["strain"], "sleep_hours": r and r["sleep_hours"],
                         "type": self.day_type(d),
+                        "target_recovery": self.targets.get(d),
                         "notes": [w["note"] for w in self.workouts.get(d, []) if w.get("note")]
                         + ([self.notes[d]] if d in self.notes else [])})
         return out
@@ -220,8 +232,18 @@ class Data:
             gaps.append(f"Only {len(self.days)} days of history, so comparisons with similar days are weak.")
         return gaps
 
+    def target_history(self, date: str, n: int = 28) -> dict:
+        """How often I reached my recovery targets in the last n days (shows if the coach's plans work)."""
+        res = [self.target_result(self.shift(date, -i)) for i in range(n)]
+        res = [r for r in res if r and r["met"] is not None]
+        return {"targets_checked": len(res), "met": sum(1 for r in res if r["met"]),
+                "missed": [r for r in res if not r["met"]][:5]}
+
     def coach_context(self, date: str) -> dict:
         return {
+            "my_recovery_targets": {u["date"]: u["target_recovery"] for u in self.upcoming(date)
+                                    if u["target_recovery"] is not None},
+            "my_recent_target_results": self.target_history(date),
             "selected_day": self.day_summary(date),
             "last_14_days": self.recent_table(date),
             "similar_past_days": self.similar_days(date),

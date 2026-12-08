@@ -85,10 +85,13 @@ def test_coach_saves_plan(client, monkeypatch):
     fake = coach.CoachPlan(readiness="yellow", headline="Easy run tomorrow", insight="x", data_gaps=[],
                            plan=[coach.PlanDay(date="2026-11-23", weekday="Mon", type="cardio", title="Easy run",
                                                run=coach.Run(distance_km=5, pace_min_per_km="6:00", max_hr=145,
-                                                             kind="easy run"), details="Easy.")])
+                                                             kind="easy run"), details="Easy.",
+                                               bedtime="22:45", wake_time="07:00",
+                                               meals=[coach.Meal(time="12:30", name="Lunch", what="Rice, chicken")])])
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
     assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
+    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["meals"][0]["name"] == "Lunch"
     client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
     assert client.get("/api/day/2026-11-22").json()["plan"]["feedback"] == "too easy"
 
@@ -148,3 +151,56 @@ def test_timezone_setting(client):
     assert client.put("/api/settings", json={"timezone": "Asia/Seoul"}).status_code == 200
     assert main.timezone() == "Asia/Seoul"
     assert client.get("/api/status").json()["timezone"] == "Asia/Seoul"
+
+
+def test_demo_reset_needs_confirm_with_real_data(client):
+    from server import db, whoop
+    whoop._store({"2026-11-24": {"date": "2026-11-24", "recovery": 70, "strain": 9.0}}, [])
+    r = client.post("/api/demo/reset")
+    assert r.status_code == 409
+    assert db.rows("SELECT 1 FROM days WHERE source = 'whoop'")
+    assert client.post("/api/demo/reset?confirm=true").status_code == 200
+    assert not db.rows("SELECT 1 FROM days WHERE source = 'whoop'")
+    # Demo data alone can be reset without confirming.
+    assert client.post("/api/demo/reset").status_code == 200
+
+
+def test_plan_time_is_in_my_time_zone(client, monkeypatch):
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from server import main
+    client.put("/api/settings", json={"timezone": "Asia/Seoul"})
+    stamp = main.now_local()
+    seoul = dt.datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    assert abs((dt.datetime.fromisoformat(stamp) - seoul).total_seconds()) < 60
+
+
+def test_recovery_targets(client):
+    # A target for a coming day reaches the coach; a past target shows met / missed.
+    assert client.put("/api/targets/2026-11-28", json={"recovery": 70}).status_code == 200
+    assert client.put("/api/targets/2026-11-22", json={"recovery": 60}).status_code == 200  # demo: 38%
+    assert client.put("/api/targets/2026-11-28", json={"recovery": 150}).status_code == 400
+    ctx = client.get("/api/coach/context/2026-11-24").json()
+    assert ctx["my_recovery_targets"] == {"2026-11-28": 70}
+    assert ctx["my_recent_target_results"]["targets_checked"] == 1
+    assert ctx["my_recent_target_results"]["met"] == 0
+    week = client.get("/api/day/2026-11-24").json()["week"]
+    sat = next(w for w in week if w["date"] == "2026-11-22")
+    assert sat["target"] == {"target": 60, "actual": 38, "met": False}
+    up = client.get("/api/day/2026-11-24").json()["upcoming"]
+    assert next(u for u in up if u["date"] == "2026-11-28")["target_recovery"] == 70
+    # Empty removes it.
+    client.put("/api/targets/2026-11-28", json={"recovery": None})
+    assert client.get("/api/coach/context/2026-11-24").json()["my_recovery_targets"] == {}
+
+
+def test_routine_for_sleep_and_meals(client):
+    assert client.put("/api/settings", json={"wake_time": "6:30", "weight_kg": 92}).status_code == 400
+    assert client.put("/api/settings", json={"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}).status_code == 200
+    assert client.put("/api/settings", json={"weight_kg": 5}).status_code == 400
+    r = client.get("/api/status").json()["routine"]
+    assert r == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
+    assert client.get("/api/coach/context/2026-11-24").json()["my_routine"]["wake_time"] == "06:30"
+    from server import coach
+    prompt = coach.system_prompt("offseason")
+    assert "bedtime" in prompt and "Meals" in prompt
