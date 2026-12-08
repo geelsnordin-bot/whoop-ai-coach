@@ -204,3 +204,20 @@ def test_routine_for_sleep_and_meals(client):
     from server import coach
     prompt = coach.system_prompt("offseason")
     assert "bedtime" in prompt and "Meals" in prompt
+
+
+def test_plan_starts_today_for_today(client):
+    # The test "today" is 2026-11-24: in the morning I want a plan for today, for older days from the day after.
+    assert client.get("/api/coach/context/2026-11-24").json()["plan_starts"] == "2026-11-24"
+    ctx = client.get("/api/coach/context/2026-11-22").json()
+    assert ctx["plan_starts"] == "2026-11-23"
+    assert ctx["my_schedule_next_7_days"][0]["date"] == "2026-11-23"
+
+
+def test_sync_due_only_when_connected_and_old(client, monkeypatch):
+    from server import db, main
+    assert main.sync_due() is False
+    db.set_setting("whoop_tokens", {"access_token": "x", "refresh_token": "y", "expires_at": 0})
+    assert main.sync_due() is True
+    db.set_setting("last_sync", main.now_local()[:16])
+    assert main.sync_due() is False

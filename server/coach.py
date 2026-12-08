@@ -44,9 +44,9 @@ class PlanDay(BaseModel):
 
 class CoachPlan(BaseModel):
     readiness: Literal["green", "yellow", "red"]
-    headline: str = Field(description="One sentence: what to do tomorrow")
+    headline: str = Field(description="One sentence: what to do on the first plan day")
     insight: str = Field(description="What my own past similar days show, quoting the real numbers and dates")
-    plan: list[PlanDay] = Field(description="One entry per day for the next 7 days, starting tomorrow")
+    plan: list[PlanDay] = Field(description="One entry per day for 7 days, starting on the date in plan_starts")
     target_check: str = Field(
         "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
         "does to reach it, based on my own past days. Empty string if there are no targets.")
@@ -88,6 +88,9 @@ another season (with rugby); say so when that matters.
 {schedule_rules}
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
+- The plan starts on "plan_starts". When that is the selected day itself, it is today: he has \
+this morning's recovery and has not trained yet, unless "selected_day.workouts" already lists a \
+session, so plan the rest of today.
 - After a red recovery, keep the next day easy.
 - "my_recovery_targets" are the recovery scores he wants to wake up with on those days (usually because \
 he wants to train hard then). They come before the schedule: plan the load on the days before so he is \

@@ -120,7 +120,22 @@ def status():
         "timezone": timezone(),
         "timezones": TIMEZONES,
         "routine": routine(),
+        "sync_due": sync_due(),
     }
+
+
+def sync_due(hours: float = 2) -> bool:
+    """Connected to WHOOP and the last sync is more than `hours` old."""
+    if not whoop.connected():
+        return False
+    last = db.get_setting("last_sync")
+    if not last:
+        return True
+    try:
+        age = dt.datetime.fromisoformat(now_local()) - dt.datetime.fromisoformat(last)
+    except ValueError:
+        return True
+    return age.total_seconds() > hours * 3600
 
 
 DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None}
@@ -307,7 +322,7 @@ def make_plan(req: CoachRequest):
     data = analysis.Data()
     if req.date not in data.days:
         raise HTTPException(400, f"No WHOOP data for {req.date}.")
-    context = data.coach_context(req.date)
+    context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
@@ -325,7 +340,7 @@ def make_plan(req: CoachRequest):
 def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
-    return {**analysis.Data().coach_context(date), "my_routine": routine()}
+    return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine()}
 
 
 @app.get("/api/plans")

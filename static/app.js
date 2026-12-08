@@ -35,7 +35,11 @@ function toast(msg) {
   toast._t = setTimeout(() => (t.hidden = true), 3500);
 }
 
-const fmtSleep = (h) => (h == null ? "–" : `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`);
+const fmtSleep = (h) => {
+  if (h == null) return "–";
+  const m = Math.round(h * 60);
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+};
 const fmtDate = (iso, opts = { weekday: "short", day: "numeric", month: "short" }) =>
   new Date(iso + "T12:00:00").toLocaleDateString("en-GB", opts);
 const addDays = (iso, n) => {
@@ -489,4 +493,17 @@ window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () 
   if (!$("#tab-trends").hidden) loadTrends();
 });
 
-loadStatus().then(showTab).catch((e) => toast(e.message));
+async function autoSync() {
+  // Fresh WHOOP data when I open the app, without pressing "Sync now".
+  if (!state.status?.sync_due) return;
+  try {
+    const r = await api("/api/sync", { method: "POST" });
+    state.date = null;
+    await loadStatus();
+    if (r.days) showTab();
+  } catch (e) {
+    toast("WHOOP sync: " + e.message);
+  }
+}
+
+loadStatus().then(showTab).then(autoSync).catch((e) => toast(e.message));
