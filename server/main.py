@@ -68,7 +68,7 @@ async def password_gate(request: Request, call_next):
 def healthz():
     return {"ok": True}
 VALID_TAGS = {"rugby", "match", "gym", "cardio", "other"}
-VALID_SCHEDULE = {"rugby", "match", "gym", "cardio", "free", "rest"}
+VALID_SCHEDULE = {"rugby", "match", "gym", "cardio", "gym+cardio", "free", "rest"}
 SEASONS = {"rugby", "offseason"}
 TIMEZONES = ["Asia/Seoul", "Europe/Amsterdam", "Europe/London", "UTC"]
 

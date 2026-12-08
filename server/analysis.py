@@ -55,6 +55,8 @@ class Data:
     def day_type(self, date: str) -> str:
         """What I actually did that day (from tagged workouts), or 'rest'."""
         tags = {w["tag"] or "other" for w in self.workouts.get(date, [])}
+        if {"gym", "cardio"} <= tags and not tags & {"match", "rugby"}:
+            return "gym+cardio"
         for t in TYPE_PRIORITY:
             if t in tags:
                 if t == "gym":

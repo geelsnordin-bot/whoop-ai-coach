@@ -221,3 +221,20 @@ def test_sync_due_only_when_connected_and_old(client, monkeypatch):
     assert main.sync_due() is True
     db.set_setting("last_sync", main.now_local()[:16])
     assert main.sync_due() is False
+
+
+def test_gym_and_cardio_on_one_day(client):
+    from server import coach, whoop
+    r = client.put("/api/schedule", json=[{"weekday": 0, "activity": "gym+cardio"}])
+    assert r.status_code == 200 and r.json()[0]["activity"] == "gym+cardio"
+    whoop._store({"2026-11-25": {"date": "2026-11-25", "recovery": 60, "strain": 14.0}}, [
+        {"id": "g1", "date": "2026-11-25", "start": "2026-11-25T17:00:00", "end_time": None, "sport_name": "Weightlifting",
+         "strain": 9.0, "avg_hr": 120, "max_hr": 160, "kilojoule": None, "distance_m": None, "tag": "gym", "note": "", "source": "whoop"},
+        {"id": "c1", "date": "2026-11-25", "start": "2026-11-25T18:15:00", "end_time": None, "sport_name": "Running",
+         "strain": 8.0, "avg_hr": 150, "max_hr": 170, "kilojoule": None, "distance_m": 5000, "tag": "cardio", "note": "", "source": "whoop"}])
+    assert client.get("/api/day/2026-11-25").json()["day"]["type"] == "gym+cardio"
+    day = coach.PlanDay(date="2026-11-30", weekday="Mon", type="gym+cardio", title="Gym + easy run", details="Gym first.",
+                        exercises=[coach.Exercise(name="Squat", sets=3, reps="5")],
+                        run=coach.Run(distance_km=4, pace_min_per_km="6:15", kind="easy run"),
+                        bedtime="22:30", wake_time="07:00")
+    assert day.run and day.exercises

@@ -193,3 +193,5 @@ th { font-size: 13px; }
   .tabs { gap: 2px; }
   .tabs a { flex: 1 1 auto; padding: 8px 4px; font-size: 14px; letter-spacing: .02em; }
 }
+
+.t-combo { color: var(--gym); }

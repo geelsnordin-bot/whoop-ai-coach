@@ -48,8 +48,8 @@ const addDays = (iso, n) => {
   return d.toISOString().slice(0, 10);
 };
 const zoneOf = (r) => (r == null ? null : r >= 67 ? "green" : r >= 34 ? "yellow" : "red");
-const typeLabel = (t) => (t === "gym (heavy)" ? "gym+" : t === "free" ? "–" : t);
-const typeClass = (t) => "t-" + String(t).split(" ")[0];
+const typeLabel = (t) => (t === "gym (heavy)" ? "gym+" : t === "gym+cardio" ? "gym·run" : t === "free" ? "–" : t);
+const typeClass = (t) => (t === "gym+cardio" ? "t-combo" : "t-" + String(t).split(" ")[0]);
 
 // ---------- tabs ----------
 function showTab() {
@@ -456,8 +456,8 @@ async function loadSettings() {
     ? "The days you want to do gym, cardio or rest. The coach keeps them and sets how hard each one is."
     : "Fixed days. The coach plans gym, cardio and rest around these.";
   const choices = off
-    ? [["free", "Free (coach decides)"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest"]]
-    : [["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["gym", "Gym"], ["cardio", "Cardio"], ["rest", "Rest (fixed)"]];
+    ? [["free", "Free (coach decides)"], ["gym", "Gym"], ["cardio", "Cardio"], ["gym+cardio", "Gym + cardio"], ["rest", "Rest"]]
+    : [["free", "Free (coach decides)"], ["rugby", "Rugby training"], ["match", "Match"], ["gym", "Gym"], ["cardio", "Cardio"], ["gym+cardio", "Gym + cardio"], ["rest", "Rest (fixed)"]];
   const sched = await api("/api/schedule");
   $("#schedule").innerHTML = sched
     .map((d) => `<label for="s${d.weekday}">${d.name}</label><select id="s${d.weekday}" data-wd="${d.weekday}">
