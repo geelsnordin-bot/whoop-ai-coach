@@ -82,6 +82,15 @@ def timezone() -> str:
     return saved or os.environ.get("APP_TIMEZONE", "Europe/Amsterdam")
 
 
+def now_local() -> str:
+    """Current time where I am (the app's time zone), e.g. '2026-12-08T15:04:05'."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo(timezone())).replace(tzinfo=None).isoformat(timespec="seconds")
+    except Exception:
+        return dt.datetime.now().isoformat(timespec="seconds")
+
+
 def today() -> str:
     try:
         from zoneinfo import ZoneInfo
@@ -255,7 +264,7 @@ def make_plan(req: CoachRequest):
         raise HTTPException(503, str(e))
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
-                        (req.date, dt.datetime.now().isoformat(timespec="seconds"), model,
+                        (req.date, now_local(), model,
                          plan.model_dump_json()))
         pid = cur.fetchone()["id"]
     return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
@@ -306,6 +315,7 @@ def whoop_callback(code: str = "", state: str = "", error: str = ""):
     try:
         whoop.exchange_code(code, state)
         whoop.sync()
+        db.set_setting("last_sync", now_local()[:16])
     except whoop.WhoopError as e:
         return RedirectResponse(f"/#settings?whoop_error={str(e)[:120]}")
     return RedirectResponse("/#today?synced=1")
@@ -316,9 +326,11 @@ def sync():
     if not whoop.connected():
         raise HTTPException(400, "WHOOP is not connected.")
     try:
-        return whoop.sync()
+        result = whoop.sync()
     except whoop.WhoopError as e:
         raise HTTPException(502, str(e))
+    db.set_setting("last_sync", now_local()[:16])
+    return result
 
 
 @app.post("/api/whoop/disconnect")

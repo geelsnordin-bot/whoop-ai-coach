@@ -9,13 +9,21 @@ const ZONE_LABEL = { green: "Green", yellow: "Yellow", red: "Red" };
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
-    ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      headers: { "Content-Type": "application/json" },
+      ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new Error("No connection to the app. Check your internet and try again.");
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `Error ${res.status}`);
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
+    throw new Error(detail || `Error ${res.status}`);
+  }
   return data;
 }
 
@@ -437,6 +445,11 @@ $$("#range button").forEach((b) => (b.onclick = () => {
   loadTrends();
 }));
 window.addEventListener("hashchange", showTab);
+// Any failed save or load that is not handled on the spot still shows a message,
+// so nothing fails silently (a note, feedback or schedule change that did not save).
+window.addEventListener("unhandledrejection", (e) => {
+  toast("Not saved / not loaded: " + (e.reason?.message || e.reason || "unknown error"));
+});
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
   if (!$("#tab-trends").hidden) loadTrends();
 });

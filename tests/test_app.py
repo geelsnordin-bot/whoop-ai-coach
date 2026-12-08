@@ -160,3 +160,13 @@ def test_demo_reset_needs_confirm_with_real_data(client):
     assert not db.rows("SELECT 1 FROM days WHERE source = 'whoop'")
     # Demo data alone can be reset without confirming.
     assert client.post("/api/demo/reset").status_code == 200
+
+
+def test_plan_time_is_in_my_time_zone(client, monkeypatch):
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    from server import main
+    client.put("/api/settings", json={"timezone": "Asia/Seoul"})
+    stamp = main.now_local()
+    seoul = dt.datetime.now(ZoneInfo("Asia/Seoul")).replace(tzinfo=None)
+    assert abs((dt.datetime.fromisoformat(stamp) - seoul).total_seconds()) < 60
