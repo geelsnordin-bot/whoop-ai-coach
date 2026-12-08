@@ -238,3 +238,14 @@ def test_gym_and_cardio_on_one_day(client):
                         run=coach.Run(distance_km=4, pace_min_per_km="6:15", kind="easy run"),
                         bedtime="22:30", wake_time="07:00")
     assert day.run and day.exercises
+
+
+def test_training_profile_reaches_the_coach(client):
+    assert client.get("/api/profile").json()["equipment"] == ""
+    body = {"goal": "stronger for rugby", "equipment": "squat rack, dumbbells", "experience": "squat 140x5",
+            "injuries": "", "cardio": "treadmill", "session_minutes": 75}
+    assert client.put("/api/profile", json=body).status_code == 200
+    assert client.put("/api/profile", json={**body, "session_minutes": 5}).status_code == 400
+    ctx = client.get("/api/coach/context/2026-11-24").json()
+    assert ctx["my_training_profile"]["equipment"] == "squat rack, dumbbells"
+    assert ctx["my_training_profile"]["session_minutes"] == 75

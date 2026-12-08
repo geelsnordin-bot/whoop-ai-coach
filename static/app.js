@@ -451,6 +451,17 @@ async function loadSettings() {
   $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
   $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
 
+  const prof = await api("/api/profile");
+  const pf = ["goal", "equipment", "experience", "injuries", "cardio"];
+  pf.forEach((k) => ($("#p-" + k).value = prof[k] || ""));
+  $("#p-min").value = prof.session_minutes ?? "";
+  $("#p-save").onclick = async () => {
+    const body = Object.fromEntries(pf.map((k) => [k, $("#p-" + k).value]));
+    body.session_minutes = $("#p-min").value ? +$("#p-min").value : null;
+    await api("/api/profile", { method: "PUT", body });
+    toast("Training profile saved");
+  };
+
   $("#sched-title").textContent = off ? "My training week" : "My rugby schedule";
   $("#sched-help").textContent = off
     ? "The days you want to do gym, cardio or rest. The coach keeps them and sets how hard each one is."

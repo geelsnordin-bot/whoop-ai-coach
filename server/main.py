@@ -307,6 +307,40 @@ def put_target(date: str, t: Target):
     return {"date": date, "recovery": t.recovery}
 
 
+PROFILE_FIELDS = {"goal": 300, "equipment": 1500, "experience": 800, "injuries": 500, "cardio": 300}
+
+
+class Profile(BaseModel):
+    goal: str = ""
+    equipment: str = ""
+    experience: str = ""
+    injuries: str = ""
+    cardio: str = ""
+    session_minutes: Optional[int] = None
+
+
+def training_profile() -> dict:
+    """What the coach needs to write a real gym program: my goal, the equipment in my gym,
+    my experience and current lifts, injuries and the cardio I can do."""
+    return {**Profile().model_dump(), **(db.get_setting("training_profile") or {})}
+
+
+@app.get("/api/profile")
+def get_profile():
+    return training_profile()
+
+
+@app.put("/api/profile")
+def put_profile(p: Profile):
+    if p.session_minutes is not None and not 15 <= p.session_minutes <= 240:
+        raise HTTPException(400, "session length must be 15-240 minutes")
+    data = p.model_dump()
+    for k, limit in PROFILE_FIELDS.items():
+        data[k] = data[k].strip()[:limit]
+    db.set_setting("training_profile", data)
+    return data
+
+
 class CoachRequest(BaseModel):
     date: str
 
@@ -324,6 +358,7 @@ def make_plan(req: CoachRequest):
         raise HTTPException(400, f"No WHOOP data for {req.date}.")
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
+    context["my_training_profile"] = training_profile()
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
@@ -340,7 +375,8 @@ def make_plan(req: CoachRequest):
 def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
-    return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine()}
+    return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
+            "my_training_profile": training_profile()}
 
 
 @app.get("/api/plans")

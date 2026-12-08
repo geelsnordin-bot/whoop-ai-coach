@@ -88,6 +88,12 @@ another season (with rugby); say so when that matters.
 {schedule_rules}
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
+- "my_training_profile" is his goal, the equipment in his gym, his experience and current lifts, \
+injuries and the cardio he can do. Only plan exercises that his equipment allows; if the equipment \
+list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
+current lifts when given, fit each gym session in "session_minutes", and work around his injuries. \
+Build the week as a program: balance push, pull, legs and core over the week and progress from \
+earlier plans instead of starting over each time.
 - He often does gym AND cardio on the same day ("gym+cardio" in his schedule): give both the \
 exercises and the run, say which comes first (usually gym first, then cardio, unless the cardio is \
 the key session), and count both in the day's load. Keep the cardio easy after heavy legs, and keep \

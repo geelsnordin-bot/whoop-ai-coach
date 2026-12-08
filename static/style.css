@@ -195,3 +195,8 @@ th { font-size: 13px; }
 }
 
 .t-combo { color: var(--gym); }
+
+#profile-card label { display: block; margin-top: 10px; }
+#profile-card textarea { width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; font-size: 14px; padding: 8px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; resize: vertical; }
+#profile-card #p-save { margin-top: 12px; }
