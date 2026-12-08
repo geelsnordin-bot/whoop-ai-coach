@@ -85,10 +85,13 @@ def test_coach_saves_plan(client, monkeypatch):
     fake = coach.CoachPlan(readiness="yellow", headline="Easy run tomorrow", insight="x", data_gaps=[],
                            plan=[coach.PlanDay(date="2026-11-23", weekday="Mon", type="cardio", title="Easy run",
                                                run=coach.Run(distance_km=5, pace_min_per_km="6:00", max_hr=145,
-                                                             kind="easy run"), details="Easy.")])
+                                                             kind="easy run"), details="Easy.",
+                                               bedtime="22:45", wake_time="07:00",
+                                               meals=[coach.Meal(time="12:30", name="Lunch", what="Rice, chicken")])])
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
     assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
+    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["meals"][0]["name"] == "Lunch"
     client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
     assert client.get("/api/day/2026-11-22").json()["plan"]["feedback"] == "too easy"
 
@@ -189,3 +192,15 @@ def test_recovery_targets(client):
     # Empty removes it.
     client.put("/api/targets/2026-11-28", json={"recovery": None})
     assert client.get("/api/coach/context/2026-11-24").json()["my_recovery_targets"] == {}
+
+
+def test_routine_for_sleep_and_meals(client):
+    assert client.put("/api/settings", json={"wake_time": "6:30", "weight_kg": 92}).status_code == 400
+    assert client.put("/api/settings", json={"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}).status_code == 200
+    assert client.put("/api/settings", json={"weight_kg": 5}).status_code == 400
+    r = client.get("/api/status").json()["routine"]
+    assert r == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
+    assert client.get("/api/coach/context/2026-11-24").json()["my_routine"]["wake_time"] == "06:30"
+    from server import coach
+    prompt = coach.system_prompt("offseason")
+    assert "bedtime" in prompt and "Meals" in prompt

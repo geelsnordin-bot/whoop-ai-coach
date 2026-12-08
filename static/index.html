@@ -130,6 +130,16 @@
         <p class="muted small" id="season-help"></p>
       </div>
       <div class="card">
+        <h3>My routine</h3>
+        <p class="muted small">The coach uses this to set your bedtime and meal times.</p>
+        <div class="row"><label class="small" for="wake" style="align-self:center">Usual wake-up</label>
+        <input type="time" id="wake"></div>
+        <div class="row"><label class="small" for="train" style="align-self:center">Usual training time</label>
+        <input type="time" id="train"></div>
+        <div class="row"><label class="small" for="weight" style="align-self:center">Weight (kg, optional)</label>
+        <input type="number" id="weight" min="30" max="200" step="0.5" inputmode="decimal"></div>
+      </div>
+      <div class="card">
         <h3 id="sched-title">My rugby schedule</h3>
         <p class="muted small" id="sched-help">Fixed days. The coach plans gym, cardio and rest around these.</p>
         <div id="schedule" class="sched"></div>

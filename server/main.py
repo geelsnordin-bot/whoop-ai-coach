@@ -119,13 +119,32 @@ def status():
         "season": db.get_season(),
         "timezone": timezone(),
         "timezones": TIMEZONES,
+        "routine": routine(),
     }
+
+
+DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None}
+
+
+def routine() -> dict:
+    """My usual day, so the coach can set bed and meal times."""
+    return {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
 
 
 class Settings(BaseModel):
     language: Optional[str] = None
     season: Optional[str] = None
     timezone: Optional[str] = None
+    wake_time: Optional[str] = None
+    training_time: Optional[str] = None
+    weight_kg: Optional[float] = None
+
+
+def _check_time(t: str) -> str:
+    try:
+        return dt.time.fromisoformat(t).strftime("%H:%M")
+    except ValueError:
+        raise HTTPException(400, "time must be HH:MM")
 
 
 @app.put("/api/settings")
@@ -145,6 +164,17 @@ def put_settings(s: Settings):
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, "unknown timezone")
         db.set_setting("timezone", s.timezone)
+    r = routine()
+    if s.wake_time is not None:
+        r["wake_time"] = _check_time(s.wake_time)
+    if s.training_time is not None:
+        r["training_time"] = _check_time(s.training_time)
+    if s.weight_kg is not None:
+        if not 30 <= s.weight_kg <= 200:
+            raise HTTPException(400, "weight must be between 30 and 200 kg")
+        r["weight_kg"] = round(s.weight_kg, 1)
+    if r != routine():
+        db.set_setting("routine", r)
     return {"ok": True}
 
 
@@ -278,6 +308,7 @@ def make_plan(req: CoachRequest):
     if req.date not in data.days:
         raise HTTPException(400, f"No WHOOP data for {req.date}.")
     context = data.coach_context(req.date)
+    context["my_routine"] = routine()
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
@@ -294,7 +325,7 @@ def make_plan(req: CoachRequest):
 def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
-    return analysis.Data().coach_context(date)
+    return {**analysis.Data().coach_context(date), "my_routine": routine()}
 
 
 @app.get("/api/plans")

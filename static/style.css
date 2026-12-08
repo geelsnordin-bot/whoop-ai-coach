@@ -181,3 +181,9 @@ th { font-size: 13px; }
 .wd .tg { display: block; margin-top: 3px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .wd .tg.hit { color: var(--good); }
 .wd .tg.miss { color: var(--bad); }
+
+/* sleep + meals in the plan */
+.plan-day .sleep-line { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.plan-day .meals { margin-top: 4px; font-size: 13px; }
+.plan-day .meals summary { cursor: pointer; color: var(--text-2); }
+.plan-day .meals ul { margin: 4px 0 0; padding-left: 18px; }

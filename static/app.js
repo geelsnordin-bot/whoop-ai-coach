@@ -198,8 +198,14 @@ function planHtml(plan) {
         what += `<ul>${p.exercises.map((e) => `<li>${esc(e.name)} ${e.sets}×${esc(e.reps)}${e.load ? ` <span class="muted">(${esc(e.load)})</span>` : ""}</li>`).join("")}</ul>`;
       if (p.run)
         what += `<div>${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>`;
+      let extra = "";
+      if (p.bedtime || p.wake_time)
+        extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
+      if (p.meals && p.meals.length)
+        extra += `<details class="meals"><summary>🍽 Meals (${p.meals.length})</summary><ul>${p.meals
+          .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}</li>`).join("")}</ul></details>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
-        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div></div></div>`;
+        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })
     .join("");
   const gaps = plan.data_gaps && plan.data_gaps.length
@@ -428,6 +434,18 @@ async function loadSettings() {
     toast("Time zone: " + e.target.value);
     await loadStatus();
   };
+
+  const r = s.routine;
+  $("#wake").value = r.wake_time;
+  $("#train").value = r.training_time;
+  $("#weight").value = r.weight_kg ?? "";
+  const saveRoutine = async (body, label) => {
+    await api("/api/settings", { method: "PUT", body });
+    toast(label);
+  };
+  $("#wake").onchange = (e) => e.target.value && saveRoutine({ wake_time: e.target.value }, "Wake-up time saved");
+  $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
+  $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
 
   $("#sched-title").textContent = off ? "My training week" : "My rugby schedule";
   $("#sched-help").textContent = off
