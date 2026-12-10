@@ -30,7 +30,7 @@ class PlanDay(BaseModel):
     title: str = Field(description="Short title, e.g. 'Gym, upper body' or 'Easy run'")
     exercises: list[Exercise] = Field(default_factory=list, description="For gym and gym+cardio days")
     run: Optional[Run] = Field(None, description="For cardio and gym+cardio days")
-    details: str = Field(description="One or two sentences: how hard, what to watch for")
+    details: str = Field(description="One short sentence (max ~15 words): the one thing to watch today")
     bedtime: str = Field(description="When to go to bed the evening of this day, e.g. '22:45'")
     wake_time: str = Field(description="When to get up this day, e.g. '07:00'")
     target_strain: Optional[float] = Field(
