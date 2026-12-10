@@ -36,7 +36,7 @@ class PlanDay(BaseModel):
     target_strain: Optional[float] = Field(
         None, description="WHOOP day strain (0-21) to aim for on this day, e.g. 14.5")
     expected_recovery: Optional[int] = Field(
-        None, description="Recovery % he can expect the morning of this day if he follows the plan, from his own data")
+        None, description="Leave empty: the app fills it in with his recovery model")
 
 
 class CoachPlan(BaseModel):
@@ -116,9 +116,12 @@ mentions pain that keeps coming back. You are not a doctor.
 his real sleep hours; look in his own data for how much sleep came before his green days. Go to bed \
 earlier before recovery targets and hard sessions, and keep the times regular (within about 30 minutes).
 - Strain and recovery: give each day a "target_strain" (WHOOP day strain, 0-21) that fits the \
-session and his recovery, and an "expected_recovery" for that morning, based on his own similar days \
-and "after_my_hard_days" (how his recovery responded to strain before). Rest days get a low strain \
-(about 4-8). Make the strain on the days before a recovery target low enough to reach it.
+session and his recovery. Rest days get a low strain (about 4-8). "my_recovery_model" is a model fitted \
+on his own days: recovery tomorrow = a + b x recovery today + c x strain today + d x hours of sleep \
+tonight. The app computes "expected_recovery" for every plan day with it from your target_strain and \
+bed/wake times, so leave expected_recovery empty. Use the model to choose strains and bedtimes that reach \
+his recovery targets (e.g. lower strain or earlier bed the day before a target). If the model is null \
+(too little data), say so in data_gaps.
 - This is a training plan only. Do NOT give meals, macros, a shopping list or food advice: he logs \
 his food separately in the app.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.

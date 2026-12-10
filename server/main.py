@@ -28,7 +28,7 @@ def _load_env(path: Path) -> None:
 
 _load_env(APP_DIR / ".env")
 
-from . import analysis, coach, db, demo_data, nutrition, whoop  # noqa: E402
+from . import analysis, coach, db, demo_data, model, nutrition, whoop  # noqa: E402
 
 from contextlib import asynccontextmanager  # noqa: E402
 
@@ -442,13 +442,17 @@ def _build_plan(date: str) -> dict:
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
+    recovery_model = model.fit(data.days)
+    context["my_recovery_model"] = recovery_model
     try:
-        plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
+        plan, used_model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
+    # The expected recovery per day comes from my own recovery model, not from Claude.
+    plan_json = model.fill_plan(_with_macros(plan.model_dump()), recovery_model, data.days)
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
-                        (req.date, now_local(), model, json.dumps(_with_macros(plan.model_dump()))))
+                        (req.date, now_local(), used_model, json.dumps(plan_json)))
         pid = cur.fetchone()["id"]
     return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
 
@@ -607,7 +611,8 @@ def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
-            "my_training_profile": training_profile()}
+            "my_training_profile": training_profile(),
+            "my_recovery_model": model.fit(analysis.Data().days)}
 
 
 @app.get("/api/plans")

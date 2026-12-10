@@ -91,7 +91,8 @@ def test_coach_saves_plan(client, monkeypatch):
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
     assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
-    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["target_strain"] == 9.5 and p["plan"][0]["expected_recovery"] == 70
+    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["target_strain"] == 9.5
+    assert p["plan"][0]["recovery_source"] in ("measured", "model") and p["recovery_model"]["pairs"] >= 30
     client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
     assert client.get("/api/day/2026-11-22").json()["plan"]["feedback"] == "too easy"
 
@@ -453,3 +454,33 @@ def test_cut_off_answer_gives_a_readable_error(monkeypatch):
             coach.make_plan({}, "English", "offseason")
     monkeypatch.setattr(coach.anthropic, "Anthropic", fake_client(Final("end_turn")))
     assert coach.make_plan({}, "English", "offseason") == ("ok", "claude-opus-5-5")
+
+
+
+def test_recovery_model_uses_all_history_and_chains_the_plan():
+    from server import model
+    days = {}
+    import datetime as dt
+    d0 = dt.date(2025, 1, 1)
+    # a known world: recovery tomorrow = 30 + 0.3 x recovery - 2 x strain + 5 x sleep (+ small noise)
+    rec = 60.0
+    for i in range(400):
+        d = (d0 + dt.timedelta(days=i)).isoformat()
+        strain, sleep = 6 + (i * 7) % 12, 6 + (i % 5) * 0.5
+        days[d] = {"recovery": round(rec, 1), "strain": strain, "sleep_hours": sleep}
+        nxt_sleep = 6 + ((i + 1) % 5) * 0.5
+        rec = 30 + 0.3 * rec - 2 * strain + 5 * nxt_sleep + ((i * 13) % 5 - 2) * 0.5
+    m = model.fit(days)
+    assert m["pairs"] == 399 and m["first_day"] == "2025-01-01"  # whole history, not the last weeks
+    assert abs(m["c"] + 2) < 0.2 and abs(m["d"] - 5) < 0.6 and m["typical_error"] < 3
+    assert model.predict(m, 60, 18, 7) < model.predict(m, 60, 8, 7) < model.predict(m, 60, 8, 8.5)
+    last = max(days)
+    nxt = (dt.date.fromisoformat(last) + dt.timedelta(days=1)).isoformat()
+    nxt2 = (dt.date.fromisoformat(last) + dt.timedelta(days=2)).isoformat()
+    plan = {"plan": [{"date": nxt, "target_strain": 18, "bedtime": "22:00", "wake_time": "07:00"},
+                     {"date": nxt2, "target_strain": 6, "bedtime": "22:00", "wake_time": "07:00"}]}
+    out = model.fill_plan(plan, m, days)
+    a, b = out["plan"]
+    assert a["recovery_source"] == "model" and b["recovery_source"] == "model"
+    assert b["expected_recovery"] == model.predict(m, a["expected_recovery"], 18, 9 * model.ASLEEP_SHARE)
+    assert model.fit({k: days[k] for k in list(days)[:20]}) is None  # too little data
