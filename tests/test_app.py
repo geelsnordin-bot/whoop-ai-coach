@@ -199,7 +199,7 @@ def test_routine_for_sleep_and_meals(client):
     assert client.put("/api/settings", json={"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}).status_code == 200
     assert client.put("/api/settings", json={"weight_kg": 5}).status_code == 400
     r = client.get("/api/status").json()["routine"]
-    assert r == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
+    assert {k: r[k] for k in ("wake_time", "training_time", "weight_kg")} == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
     assert client.get("/api/coach/context/2026-11-24").json()["my_routine"]["wake_time"] == "06:30"
     from server import coach
     prompt = coach.system_prompt("offseason")
@@ -282,3 +282,17 @@ def test_strain_summary_counts_hard_days(client):
     s = client.get("/api/strain-summary").json()
     assert s["days_with_strain"] > 100
     assert s["at_least"]["15"] >= s["at_least"]["16"] >= s["at_least"]["17"] > 0
+
+
+def test_meals_follow_where_i_live(client):
+    # Until I choose, the food region follows the time zone: Seoul -> Korea.
+    client.put("/api/settings", json={"timezone": "Asia/Seoul"})
+    assert client.get("/api/status").json()["routine"]["food_region"] == "Korea"
+    client.put("/api/settings", json={"timezone": "Europe/Amsterdam"})
+    assert client.get("/api/status").json()["routine"]["food_region"] == "Netherlands"
+    assert client.put("/api/settings", json={"food_region": "Mars"}).status_code == 400
+    client.put("/api/settings", json={"food_region": "Korea", "food_notes": "no fish"})
+    ctx = client.get("/api/coach/context/2026-11-24").json()["my_routine"]
+    assert ctx["food_region"] == "Korea" and ctx["food_notes"] == "no fish"
+    from server import coach
+    assert "제육볶음" in coach.system_prompt("offseason") and "GS25" in coach.system_prompt("offseason")

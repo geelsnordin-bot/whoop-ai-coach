@@ -457,6 +457,11 @@ async function loadSettings() {
   $("#wake").onchange = (e) => e.target.value && saveRoutine({ wake_time: e.target.value }, "Wake-up time saved");
   $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
   $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
+  $("#food-region").innerHTML = s.food_regions
+    .map((f) => `<option ${f === r.food_region ? "selected" : ""}>${esc(f)}</option>`).join("");
+  $("#food-region").onchange = (e) => saveRoutine({ food_region: e.target.value }, "Meals based on food in " + e.target.value);
+  $("#food-notes").value = r.food_notes || "";
+  $("#food-notes").onchange = (e) => saveRoutine({ food_notes: e.target.value }, "Food notes saved");
 
   const prof = await api("/api/profile");
   const pf = ["goal", "equipment", "experience", "injuries", "cardio"];

@@ -119,6 +119,7 @@ def status():
         "season": db.get_season(),
         "timezone": timezone(),
         "timezones": TIMEZONES,
+        "food_regions": FOOD_REGIONS,
         "routine": routine(),
         "sync_due": sync_due(),
     }
@@ -138,12 +139,19 @@ def sync_due(hours: float = 2) -> bool:
     return age.total_seconds() > hours * 3600
 
 
-DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None}
+DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None,
+                   "food_region": None, "food_notes": ""}
+FOOD_REGIONS = ["Korea", "Netherlands", "Anywhere"]
 
 
 def routine() -> dict:
-    """My usual day, so the coach can set bed and meal times."""
-    return {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    """My usual day, so the coach can set bed and meal times, and where I eat.
+    Food region follows the time zone until I pick one (Asia/Seoul -> Korea)."""
+    r = {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    if not r["food_region"]:
+        tz = timezone()
+        r["food_region"] = "Korea" if tz == "Asia/Seoul" else "Netherlands" if tz == "Europe/Amsterdam" else "Anywhere"
+    return r
 
 
 class Settings(BaseModel):
@@ -153,6 +161,8 @@ class Settings(BaseModel):
     wake_time: Optional[str] = None
     training_time: Optional[str] = None
     weight_kg: Optional[float] = None
+    food_region: Optional[str] = None
+    food_notes: Optional[str] = None
 
 
 def _check_time(t: str) -> str:
@@ -179,7 +189,13 @@ def put_settings(s: Settings):
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, "unknown timezone")
         db.set_setting("timezone", s.timezone)
-    r = routine()
+    r = {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    if s.food_region is not None:
+        if s.food_region not in FOOD_REGIONS:
+            raise HTTPException(400, f"food region must be one of {FOOD_REGIONS}")
+        r["food_region"] = s.food_region
+    if s.food_notes is not None:
+        r["food_notes"] = s.food_notes.strip()[:300]
     if s.wake_time is not None:
         r["wake_time"] = _check_time(s.wake_time)
     if s.training_time is not None:
@@ -188,7 +204,7 @@ def put_settings(s: Settings):
         if not 30 <= s.weight_kg <= 200:
             raise HTTPException(400, "weight must be between 30 and 200 kg")
         r["weight_kg"] = round(s.weight_kg, 1)
-    if r != routine():
+    if r != (db.get_setting("routine") or {}):
         db.set_setting("routine", r)
     return {"ok": True}
 

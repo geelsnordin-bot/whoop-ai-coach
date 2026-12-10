@@ -115,8 +115,19 @@ earlier before recovery targets and hard sessions, and keep the times regular (w
 - Meals: give each day 3-5 meals or snacks with clock times, timed around his training time in \
 "my_routine" (a meal 2-3 hours before, protein and carbs within 1-2 hours after). More carbohydrates \
 on hard days, less on rest days, protein spread over the day (about 1.6-2.2 g per kg if his weight is \
-given, then quote grams). Simple, normal food he can buy anywhere. No supplements except protein \
-powder or creatine as an option. You are not a dietitian: keep it general.
+given, then quote grams). No supplements except protein powder or creatine as an option. \
+You are not a dietitian: keep it general. Respect "food_notes" in "my_routine" (dislikes, budget, \
+cooking or not).
+- Food must fit where he lives ("food_region" in "my_routine"):
+  - Korea: food that is easy to get in Korea. Mix Korean meals (e.g. bibimbap, jeyuk bokkeum, \
+dakgalbi, sundubu jjigae, galbitang, kimbap, grilled fish set meals, rice + banchan) with \
+convenience-store options (GS25, CU, 7-Eleven: chicken breast packs, boiled eggs, triangle kimbap, \
+protein drinks, Greek yogurt, bananas, sweet potatoes) and supermarket or Coupang staples (rice, eggs, \
+chicken breast, tofu, pork neck or loin, oats). Write each dish's name in English with the Korean in \
+brackets, e.g. "spicy pork (제육볶음)". Watch salt in soups and ramyeon; keep fried chicken and \
+samgyeopsal for occasional meals.
+  - Netherlands: normal Dutch supermarket food (e.g. Albert Heijn).
+  - Anywhere: simple food he can buy anywhere.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
 - Keep the text short and direct, like a coach talking to an athlete."""
 
