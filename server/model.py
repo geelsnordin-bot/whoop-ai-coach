@@ -24,7 +24,7 @@ today" and "my 30-day average") so I can see whether the model is really better.
 from __future__ import annotations
 
 from datetime import date as _date, datetime, timedelta
-from statistics import mean, pstdev
+from statistics import mean, median, pstdev
 
 SIGNALS = ["hrv", "rhr", "respiratory_rate", "spo2", "skin_temp"]
 LABELS = {"hrv": "HRV (ms)", "rhr": "resting heart rate (bpm)", "respiratory_rate": "respiratory rate (/min)",
@@ -41,7 +41,8 @@ def _shift(d: str, n: int) -> str:
 def _normal(days: dict, d: str, key: str, n: int = 30) -> float | None:
     vals = [days[k][key] for k in (_shift(d, -i) for i in range(1, n + 1))
             if k in days and days[k].get(key) is not None]
-    return mean(vals) if len(vals) >= 7 else None
+    # median, not mean: one night out (HRV -30 ms) should not move my "normal" for a month
+    return median(vals) if len(vals) >= 7 else None
 
 
 def deviations(days: dict, d: str) -> list[float] | None:
@@ -146,18 +147,34 @@ def next_rows(days: dict) -> list[dict]:
     return out
 
 
-def _fit_all(scores: list, nexts: list, lam: float) -> dict:
+CLIPS = [1.0, 1.5, 2.5, None]  # how far (in SD) an extreme day may count for tomorrow; picked by testing
+
+
+def _clip(v: float, lim: float) -> float:
+    return max(-lim, min(lim, v))
+
+
+def _fit_all(scores: list, nexts: list, lam: float, clip_sd: float | None = 1.5) -> dict:
+    """Step 1: five signals -> recovery. Step 2, per signal: tomorrow's deviation from today's
+    deviation, strain today and strain over 7 days. Today's deviation can be capped (clip_sd):
+    a one-off night (alcohol, 1% recovery) bounces back, so an extreme day must not drag
+    tomorrow down with it. The cap is chosen by testing on my own history.
+    Recovery itself is never an input for tomorrow."""
     step1 = _ridge([x for _, x, _ in scores], [y for _, _, y in scores], lam)
-    step2 = {}
+    step2, clip = {}, {}
     for j, key in enumerate(SIGNALS):
-        xs = [[r["today"][j], r["strain"], r["strain7"]] for r in nexts]
+        vals = [r["today"][j] for r in nexts]
+        sd = pstdev(vals) if len(vals) > 1 else 0.0
+        clip[key] = (clip_sd * sd if clip_sd else 0.0) or 1e9
+        xs = [[_clip(r["today"][j], clip[key]), r["strain"], r["strain7"]] for r in nexts]
         ys = [r["tomorrow"][j] for r in nexts]
         step2[key] = _ridge(xs, ys, lam) if any(ys) else {"b": 0.0, "w": [0.0, 0.0, 0.0]}
-    return {"step1": step1, "step2": step2}
+    return {"step1": step1, "step2": step2, "clip": clip}
 
 
 def _chain(fits: dict, today: list[float], strain: float, strain7: float) -> tuple[list[float], float]:
-    dev = [_lin(fits["step2"][k], [today[j], strain, strain7]) for j, k in enumerate(SIGNALS)]
+    dev = [_lin(fits["step2"][k], [_clip(today[j], fits["clip"][k]), strain, strain7])
+           for j, k in enumerate(SIGNALS)]
     return dev, _score(fits["step1"], dev)
 
 
@@ -167,22 +184,31 @@ def fit(days: dict) -> dict | None:
         return None
     try:
         # pick the penalty on the whole chain, tested on later days only
-        cv = {}
+        cv, rows_err = {}, {}
         for lam in LAMBDAS:
-            errs = []
-            for lo, hi in _folds(len(nexts)):
-                cut = nexts[lo]["date"]
-                f = _fit_all([s for s in scores if s[0] <= cut], nexts[:lo], lam)
-                errs += [abs(_chain(f, r["today"], r["strain"], r["strain7"])[1] - r["rec_tomorrow"])
-                         for r in nexts[lo:hi]]
-            cv[lam] = mean(errs)
-        lam = min(cv, key=cv.get)
+            for c in CLIPS:
+                errs = []
+                for lo, hi in _folds(len(nexts)):
+                    cut = nexts[lo]["date"]
+                    f = _fit_all([s for s in scores if s[0] <= cut], nexts[:lo], lam, c)
+                    errs += [(r, _chain(f, r["today"], r["strain"], r["strain7"])[1]) for r in nexts[lo:hi]]
+                cv[(lam, c)] = mean(abs(p - r["rec_tomorrow"]) for r, p in errs)
+                rows_err[(lam, c)] = errs
+        best = min(cv, key=cv.get)
+        lam, clip_sd = best
+        # the day after a red day (< 34%, e.g. a night out): does the model expect the bounce back?
+        red = [(r, p) for r, p in rows_err[best] if r["rec_today"] < 34]
+        after_red = ({"days": len(red), "actual": round(mean(r["rec_tomorrow"] for r, _ in red)),
+                      "model": round(mean(p for _, p in red)),
+                      "model_error": round(mean(abs(p - r["rec_tomorrow"]) for r, p in red), 1),
+                      "same_as_today_error": round(mean(abs(r["rec_today"] - r["rec_tomorrow"]) for r, _ in red), 1)}
+                     if red else None)
         # step 1 on its own: how well do the five signals explain the recovery score?
         s1 = []
         for lo, hi in _folds(len(scores)):
             f1 = _ridge([x for _, x, _ in scores[:lo]], [y for _, _, y in scores[:lo]], lam)
             s1 += [abs(_score(f1, x) - y) for _, x, y in scores[lo:hi]]
-        fits = _fit_all(scores, nexts, lam)
+        fits = _fit_all(scores, nexts, lam, clip_sd)
     except ValueError:
         return None
     same, avg30 = [], []
@@ -191,7 +217,7 @@ def fit(days: dict) -> dict | None:
             same.append(abs(r["rec_today"] - r["rec_tomorrow"]))
             if r["rec_30d"] is not None:
                 avg30.append(abs(r["rec_30d"] - r["rec_tomorrow"]))
-    err = round(cv[lam], 1)
+    err = round(cv[best], 1)
     base = {"same_as_today": round(mean(same), 1), "my_30d_average": round(mean(avg30), 1) if avg30 else None}
     has = {k: any(s[1][j] != 0 for s in scores) for j, k in enumerate(SIGNALS)}
     st = {k: round(fits["step2"][k]["w"][1], 3) for k in SIGNALS}  # change per point of strain today
@@ -202,15 +228,17 @@ def fit(days: dict) -> dict | None:
                   "typical_error": round(mean(s1), 1)},
         "step2": {k: {"intercept": round(v["b"], 3), "today": round(v["w"][0], 3), "strain": round(v["w"][1], 3),
                       "strain_7d": round(v["w"][2], 3)} for k, v in fits["step2"].items()},
-        "_fits": fits, "labels": LABELS, "signals_available": has, "penalty": lam,
+        "_fits": fits, "labels": LABELS, "signals_available": has, "penalty": lam, "extreme_day_cap_sd": clip_sd,
         "pairs": len(nexts), "first_day": nexts[0]["date"], "last_day": nexts[-1]["date"],
         "typical_error": err, "baselines": base,
-        "per_strain_point": round(per_strain, 2),
+        "per_strain_point": round(per_strain, 2), "after_red_days": after_red,
         "in_words": (f"The five signals explain my recovery score to within ±{mean(s1):.0f}% on average. "
                      f"Predicting tomorrow is harder: tested on {len(nexts)} later days the model is off by "
                      f"±{err:.0f}% (\"same as today\": ±{base['same_as_today']:.0f}%"
                      + (f", \"my 30-day average\": ±{base['my_30d_average']:.0f}%" if base["my_30d_average"] else "")
-                     + f"). Each extra point of strain today changes tomorrow's recovery by {per_strain:+.1f}%."),
+                     + f"). Each extra point of strain today changes tomorrow's recovery by {per_strain:+.1f}%."
+                     + (f" After {after_red['days']} red days my recovery the next day was {after_red['actual']}% on "
+                        f"average; the model expected {after_red['model']}%." if after_red else "")),
     }
 
 
