@@ -90,7 +90,12 @@ tomorrow, "strain_table" (expected recovery tomorrow for each strain today) and 
 strain today that still reaches the target. Keep target_strain at or below max_strain (aim a little under it) \
 and choose the session so it fits: about strain 6-9 is easy cardio or light technique, 10-13 a normal gym \
 session, 14-16 a hard gym session or gym + easy run, 17+ a very hard day. If max_strain is null or very low \
-(under about 6), plan rest or mobility and say the target is ambitious. If today_limit is null, use his \
+(under about 6), plan rest or mobility and say the target is ambitious. "today_limit.history" is not a \
+model but his own past: days that started with a recovery like today, how many of them still reached the \
+target the next morning, and the strain on those days (strain_median, strain_high). Strain explains only part \
+of tomorrow's recovery (sleep, alcohol and stress matter too), so when history.reached is 5 or more and \
+history.strain_median is higher than max_strain, you may plan up to history.strain_median; say that his own \
+past days back this up and that sleep tonight then matters most. If today_limit is null, use his \
 recovery and the schedule. Use "my_sleep_plan" (bedtime and wake-up time) as given when it is filled in.
 - Use only the numbers in the data. Never invent a number. When you quote one, it must appear in the data.
 - Base the insight on his own similar days and on "after_my_hard_days". Name dates and recovery \

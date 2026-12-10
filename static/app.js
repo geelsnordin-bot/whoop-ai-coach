@@ -318,7 +318,13 @@ function showLimit(rm) {
     : lim.max_strain == null
       ? `⚡ ${lim.target_tomorrow}% tomorrow is out of reach even with rest, according to my model.`
       : `⚡ Recovery today ${lim.recovery_today}% → <b>train up to strain ${lim.max_strain}</b> to wake up with ${lim.target_tomorrow}%`;
-  el.innerHTML = `${head} <span class="muted">(my model, ±${rm.model.typical_error}%)</span>
+  const h = lim.history;
+  const hist = !h || lim.target_tomorrow == null ? "" : `<div class="limit-line">📊 <b>My history</b>: on ${h.days} days
+    ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"} I woke up with
+    ≥${lim.target_tomorrow}% the next morning <b>${h.reached}×</b>${h.reached ? `, with strain <b>${h.strain_median}</b>
+    (up to ${h.strain_high})` : ""}.
+    <span class="muted small">${h.bands.map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</span></div>`;
+  el.innerHTML = `${head} <span class="muted">(my model, ±${rm.model.typical_error}%)</span>${hist}
     <div class="strain-row"><span class="muted small">Strain today → recovery tomorrow:</span> ${row}</div>`;
 }
 

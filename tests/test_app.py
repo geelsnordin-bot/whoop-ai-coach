@@ -527,6 +527,11 @@ def test_a_red_day_bounces_back_and_does_not_drag_tomorrow_down():
     assert red["model_error"] < red["same_as_today_error"] / 2
     assert m["typical_error"] < m["baselines"]["same_as_today"]
     assert "red days" in m["in_words"]
+    last = max(days)
+    h = model.from_history(days, last, days[last]["recovery"], 70)
+    assert h["days"] >= 15 and 0 <= h["reached"] <= h["days"] and len(h["bands"]) == 3
+    assert h["reached"] == 0 or h["strain_median"] <= h["strain_high"]
+    assert all(r["date"] < last for r in model.next_rows(days)[:1])
 
 
 def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
@@ -541,6 +546,7 @@ def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
     p = client.post("/api/coach", json=body).json()
     lim = seen["today_limit"]
     assert lim["target_tomorrow"] == 70 and lim["recovery_today_source"] == "measured"
+    assert lim["history"] and lim["history"]["days"] > 0
     assert [r["strain"] for r in lim["strain_table"]][:2] == [4, 6]
     assert seen["my_sleep_plan"] == {"bedtime": "22:30", "wake_time": "07:30"} and "_fits" not in seen["my_recovery_model"]
     assert len(p["plan"]) == 1 and p["tomorrow"]["date"] == "2026-11-25"

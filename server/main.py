@@ -475,7 +475,8 @@ def today_limit(data: "analysis.Data", day: str, target: int | None, m: dict | N
         return None
     opts = model.options(m, data.days, day, target, today=devs)
     return {"day": day, "recovery_today": rec, "recovery_today_source": source, "target_tomorrow": target,
-            "max_strain": opts["max_strain"], "strain_table": opts["table"], "typical_error": m["typical_error"]}
+            "max_strain": opts["max_strain"], "strain_table": opts["table"], "typical_error": m["typical_error"],
+            "history": model.from_history(data.days, day, rec, target)}
 
 
 def _check_clock(t: str | None, what: str):
