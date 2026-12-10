@@ -283,7 +283,6 @@ async function askCoach() {
 async function loadFoods() {
   state.foods = await api("/api/foods");
   state.foodByName = Object.fromEntries(state.foods.map((f) => [f.name, f]));
-  $("#food-options").innerHTML = state.foods.map((f) => `<option value="${esc(f.name)}"></option>`).join("");
 }
 
 async function loadFood() {
@@ -297,7 +296,55 @@ function foodUnits() {
   $("#food-unit").innerHTML = (f && f.piece_g ? `<option value="${f.piece_g}">pcs (${f.piece_g} g)</option>` : "") + `<option value="1">g</option>`;
   $("#food-qty").value = f && f.piece_g ? 1 : 100;
 }
-$("#food-pick").oninput = foodUnits;
+// Search-as-you-type list under a food field. Our own list instead of <datalist>, which does
+// not show a list on iPhone/iPad Safari.
+function attachCombo(input, onPick) {
+  const list = document.createElement("ul");
+  list.className = "combo-list";
+  list.hidden = true;
+  input.parentElement.appendChild(list);
+  let items = [], active = -1;
+  const show = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    items = (state.foods || []).filter((f) => words.every((w) => f.name.toLowerCase().includes(w))).slice(0, 40);
+    if (state.foodByName[input.value] && items.length === 1) items = [];
+    active = -1;
+    list.innerHTML = items.length
+      ? items.map((f, i) => `<li data-i="${i}">${esc(f.name)}${f.custom ? ' <span class="muted">(mine)</span>' : ""}</li>`).join("")
+      : (words.length && !state.foodByName[input.value] ? '<li class="muted none">Not in the list. Use "Or type it" below, or add your own product.</li>' : "");
+    list.hidden = !list.innerHTML;
+  };
+  const pick = (i) => {
+    if (!items[i]) return;
+    input.value = items[i].name;
+    list.hidden = true;
+    onPick && onPick();
+  };
+  input.addEventListener("focus", () => { input.select(); show(); });
+  input.addEventListener("input", () => { show(); onPick && onPick(); });
+  input.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 150));
+  input.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = Math.max(0, Math.min(items.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      list.querySelectorAll("li").forEach((li, i) => li.classList.toggle("active", i === active));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      pick(active >= 0 ? active : 0);
+    } else if (e.key === "Escape") list.hidden = true;
+  });
+  // pointerdown + preventDefault keeps the keyboard/focus, so the tap is not lost on touch screens
+  list.addEventListener("pointerdown", (e) => {
+    const li = e.target.closest("li[data-i]");
+    if (!li) return;
+    e.preventDefault();
+    pick(Number(li.dataset.i));
+    input.blur();
+  });
+}
+attachCombo($("#food-pick"), foodUnits);
+attachCombo($("#pantry-pick"));
 
 function renderFood(day) {
   const t = day.target, e = day.totals;

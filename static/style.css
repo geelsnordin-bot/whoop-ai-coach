@@ -232,3 +232,13 @@ th { font-size: 13px; }
 .cf-macros { display: grid !important; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .cf-macros label { display: flex; flex-direction: column; gap: 2px; }
 .cf-macros input { width: 100%; box-sizing: border-box; }
+
+/* food search list (works on iPhone/iPad, unlike <datalist>) */
+.combo { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.combo input { flex: 1 1 auto; min-width: 0; width: 100%; }
+.combo-list { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50; margin: 0; padding: 4px 0;
+  list-style: none; max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: #141414; border: 1px solid #333; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.6); }
+.combo-list li { padding: 11px 12px; cursor: pointer; font-size: 15px; }
+.combo-list li.active, .combo-list li:hover { background: #1f2a1f; color: #16ec06; }
+.combo-list li.none { cursor: default; font-size: 13px; }
