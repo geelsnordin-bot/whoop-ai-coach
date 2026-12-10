@@ -392,10 +392,53 @@ def _plan_out(row: dict) -> dict:
 
 @app.post("/api/coach")
 def make_plan(req: CoachRequest):
-    _check_date(req.date)
+    _check_plan_date(req.date)
+    return _build_plan(req.date)
+
+
+def _check_plan_date(date: str):
+    _check_date(date)
+    if date not in analysis.Data().days:
+        raise HTTPException(400, f"No WHOOP data for {date}.")
+
+
+# A plan takes Claude 1-3 minutes. Phone browsers (Safari) drop a request that long, so the
+# page starts a job and asks every few seconds whether it is done.
+_plan_jobs: dict[str, dict] = {}
+
+
+@app.post("/api/coach/start")
+def start_plan(req: CoachRequest):
+    _check_plan_date(req.date)
+    import threading, uuid
+    job = uuid.uuid4().hex
+    _plan_jobs[job] = {"status": "working"}
+
+    def run():
+        try:
+            _plan_jobs[job] = {"status": "done", "plan": _build_plan(req.date)}
+        except HTTPException as e:
+            _plan_jobs[job] = {"status": "error", "error": e.detail}
+        except Exception as e:  # never leave the page waiting forever
+            _plan_jobs[job] = {"status": "error", "error": f"Something went wrong: {e}"}
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"job": job}
+
+
+@app.get("/api/coach/job/{job}")
+def plan_job(job: str):
+    if job not in _plan_jobs:
+        raise HTTPException(404, "The app restarted while making the plan. Press Make my plan again.")
+    state = _plan_jobs[job]
+    if state["status"] != "working":
+        _plan_jobs.pop(job, None)
+    return state
+
+
+def _build_plan(date: str) -> dict:
+    req = CoachRequest(date=date)
     data = analysis.Data()
-    if req.date not in data.days:
-        raise HTTPException(400, f"No WHOOP data for {req.date}.")
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()

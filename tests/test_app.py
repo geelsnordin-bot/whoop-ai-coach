@@ -388,3 +388,28 @@ def test_gym_from_photos_is_used_when_equipment_empty(client):
     client.put("/api/profile", json={"equipment": "only dumbbells"})
     prof = client.get("/api/profile").json()
     assert prof["equipment"] == "only dumbbells" and "power rack" in prof["gym_from_photos"]
+
+
+def test_plan_runs_as_a_job_so_phones_do_not_time_out(client, monkeypatch):
+    import time
+    from server import coach, main
+    fake = coach.CoachPlan(readiness="green", headline="Gym today", insight="x", data_gaps=[], plan=[])
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
+    job = client.post("/api/coach/start", json={"date": "2026-11-22"}).json()["job"]
+    for _ in range(50):
+        st = client.get(f"/api/coach/job/{job}").json()
+        if st["status"] != "working":
+            break
+        time.sleep(0.05)
+    assert st["status"] == "done" and st["plan"]["headline"] == "Gym today"
+    assert client.get(f"/api/coach/job/{job}").status_code == 404  # result handed out once
+
+    monkeypatch.setattr(main.coach, "make_plan", lambda *a: (_ for _ in ()).throw(coach.CoachError("no key")))
+    job = client.post("/api/coach/start", json={"date": "2026-11-22"}).json()["job"]
+    for _ in range(50):
+        st = client.get(f"/api/coach/job/{job}").json()
+        if st["status"] != "working":
+            break
+        time.sleep(0.05)
+    assert st == {"status": "error", "error": "no key"}
+    assert client.post("/api/coach/start", json={"date": "1999-01-01"}).status_code == 400
