@@ -43,13 +43,13 @@ class CoachPlan(BaseModel):
     readiness: Literal["green", "yellow", "red"]
     headline: str = Field(description="One sentence: what to do on the first plan day")
     insight: str = Field(description="What my own past similar days show, quoting the real numbers and dates")
-    plan: list[PlanDay] = Field(description="One entry per day for 7 days, starting on the date in plan_starts")
+    plan: list[PlanDay] = Field(description="Exactly one entry: the training for the day in plan_starts")
     target_check: str = Field(
         "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
         "does to reach it, based on my own past days. Empty string if there are no targets.")
     principles: list[str] = Field(
         default_factory=list, description="2-4 training or recovery principles from the research guidelines "
-        "that shaped this week's plan, each as 'what I did and why (source)', e.g. 'Gym before the run "
+        "that shaped today's plan, each as 'what I did and why (source)', e.g. 'Gym before the run "
         "on gym+cardio days (Schumann 2022)'")
     data_gaps: list[str] = Field(description="Data that is missing or uncertain. Empty if none.")
 
@@ -82,6 +82,15 @@ past days (with what he did next and how he recovered), what happened after his 
 his schedule for the next 7 days.
 
 Rules:
+- Plan ONE day only: the day in "plan_starts" (usually today). The schedule and targets for the coming \
+days are context, but write out only that one day.
+- "today_limit" comes from his own recovery model and what he filled in: the recovery he wants tomorrow, \
+the sleep he plans tonight (bedtime and wake-up time) and the resulting "max_strain" for today. Keep \
+target_strain at or below max_strain (aim a little under it) and choose the session so it fits: about \
+strain 6-9 is easy cardio or light technique, 10-13 a normal gym session, 14-16 a hard gym session or \
+gym + easy run, 17+ a very hard day. Use his bedtime and wake-up time as given. If max_strain is very low \
+(under about 6), plan rest or mobility and say the target is ambitious. If today_limit is null, use \
+his recovery and the schedule.
 - Use only the numbers in the data. Never invent a number. When you quote one, it must appear in the data.
 - Base the insight on his own similar days and on "after_my_hard_days". Name dates and recovery \
 scores. If the comparison is weak (few similar days, mixed results), say so. Past days may be from \
@@ -95,8 +104,8 @@ station or machine from the list (e.g. "power rack: back squat", "lat pulldown m
 prescribe a machine that is not in it (if a leg press is not listed, use squats or lunges instead). If the \
 equipment list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
 current lifts when given, fit each gym session in "session_minutes", and work around his injuries. \
-Build the week as a program: balance push, pull, legs and core over the week and progress from \
-earlier plans instead of starting over each time.
+Think in a weekly program (balance push, pull, legs and core; look at last_14_days and earlier \
+sessions to see what is due) and progress instead of starting over, but write out only today.
 - He often does gym AND cardio on the same day ("gym+cardio" in his schedule): give both the \
 exercises and the run, say which comes first (usually gym first, then cardio, unless the cardio is \
 the key session), and count both in the day's load. Keep the cardio easy after heavy legs, and keep \
@@ -131,7 +140,7 @@ his food separately in the app.
 - Keep the text short and direct, like a coach talking to an athlete.
 
 Research guidelines (use these as defaults; his own data comes first when it clearly disagrees, \
-and say so). In "principles", name the 2-4 that shaped this week, with the short source:
+and say so). In "principles", name the 2-4 that shaped today, with the short source:
 - Volume: about 10-20 hard sets per muscle group per week, spread over at least 2 sessions per \
 muscle (Schoenfeld, Ogborn & Krieger 2017; ACSM 2009 progression models).
 - Intensity: strength work mostly 3-6 reps at about 80-90% of 1RM, muscle work 6-12 reps, most sets \

@@ -144,6 +144,7 @@ async function loadDay() {
   }));
 
   renderPlan(d.plan, d.data_gaps);
+  loadLimit();
   loadFood();
   renderSimilar(d.similar_days);
   renderHardDays(d.after_hard_days);
@@ -202,7 +203,7 @@ function renderPlan(plan, gaps) {
   $("#ask-coach").textContent = plan ? "New plan" : "Make my plan";
   if (!plan) {
     body.className = "muted";
-    body.innerHTML = "Ask the coach for a plan based on this day and your own similar days." +
+    body.innerHTML = "Fill in the recovery you want tomorrow and when you sleep, then press Make my plan: a training plan for today that stays under that strain." +
       (gaps && gaps.length ? `<div class="gaps"><b>Data gaps</b><ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "");
     return;
   }
@@ -243,9 +244,13 @@ function planHtml(plan) {
     : (plan.recovery_model === null ? `<p class="muted small">📈 Not enough days yet for my recovery model (needs 30 day pairs).</p>` : "");
   const sci = plan.principles && plan.principles.length
     ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+  const lim = plan.today_limit, tm = plan.tomorrow;
+  const limitHtml = lim && lim.max_strain != null
+    ? `<p class="insight">⚡ To wake up with ${lim.target_tomorrow}% tomorrow after ~${lim.planned_sleep_hours} h sleep: max strain ${lim.max_strain} today${
+        tm && tm.expected_recovery != null ? `. This plan → expected ${tm.expected_recovery}% tomorrow ${tm.target != null && tm.expected_recovery >= tm.target ? "✅" : ""}` : ""}</p>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
-    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${modelNote}${sci}${gaps}
+    ${limitHtml}${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${modelNote}${sci}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 
@@ -269,13 +274,69 @@ function wireFeedback(root, plan) {
   };
 }
 
+// ---------- how hard can I train today? (my recovery model, live) ----------
+function maxStrain(m, target, rec, sleep) {
+  if (!m || m.c >= 0) return null;
+  const s = (target - m.a - m.b * rec - m.d * sleep) / m.c;
+  return Math.round(Math.max(0, Math.min(21, s)) * 10) / 10;
+}
+
+function hoursInBed(bed, wake) {
+  if (!bed || !wake) return null;
+  const [bh, bm] = bed.split(":").map(Number), [wh, wm] = wake.split(":").map(Number);
+  let h = (wh * 60 + wm - bh * 60 - bm) / 60;
+  if (h <= 0) h += 24;
+  return h;
+}
+
+function minusHours(t, h) {
+  const [hh, mm] = t.split(":").map(Number);
+  let m = ((hh * 60 + mm - h * 60) % 1440 + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+
+async function loadLimit() {
+  const rm = await api("/api/recovery-model/" + state.date).catch(() => null);
+  state.rm = rm;
+  if (!rm) return;
+  const saved = JSON.parse(localStorage.getItem("sleep-plan") || "{}");
+  const wake = saved.wake || (state.status.routine && state.status.routine.wake_time) || "07:30";
+  $("#c-wake").value = wake;
+  $("#c-bed").value = saved.bed || minusHours(wake, 8.5);
+  $("#c-target").value = rm.target_tomorrow ?? "";
+  ["#c-target", "#c-bed", "#c-wake"].forEach((id) => ($(id).oninput = showLimit));
+  showLimit();
+}
+
+function showLimit() {
+  const rm = state.rm, el = $("#c-limit");
+  if (!rm || !rm.model) {
+    el.innerHTML = `<span class="muted">Not enough days yet for my recovery model (needs 30 day pairs).</span>`;
+    return;
+  }
+  localStorage.setItem("sleep-plan", JSON.stringify({ bed: $("#c-bed").value, wake: $("#c-wake").value }));
+  const target = +$("#c-target").value;
+  const inBed = hoursInBed($("#c-bed").value, $("#c-wake").value);
+  const sleep = inBed ? Math.round(inBed * rm.asleep_share * 10) / 10 : rm.model.usual_sleep_hours;
+  if (!target || rm.recovery_today == null) {
+    el.innerHTML = `<span class="muted">Fill in the recovery you want tomorrow to see how hard you can train today.</span>`;
+    return;
+  }
+  const max = maxStrain(rm.model, target, rm.recovery_today, sleep);
+  const kind = max < 6 ? "rest or mobility" : max < 10 ? "easy cardio or light gym" : max < 14 ? "a normal gym session" : max < 17 ? "a hard session" : "a very hard day";
+  el.innerHTML = `⚡ Recovery today ${rm.recovery_today}% · ~${sleep} h sleep → <b>train up to strain ${max}</b> (${kind}) to wake up with ${target}% <span class="muted">(my model, ±${rm.model.typical_error}%)</span>`;
+}
+
 async function askCoach() {
   const btn = $("#ask-coach");
   btn.disabled = true;
   $("#coach-body").className = "muted";
   $("#coach-body").innerHTML = `<span class="spinner"></span>Comparing this day with your past weeks and writing your plan…`;
   try {
-    const { job } = await api("/api/coach/start", { method: "POST", body: { date: state.date } });
+    const t = $("#c-target").value.trim();
+    const body = { date: state.date, bedtime: $("#c-bed").value || null, wake_time: $("#c-wake").value || null,
+                   target_tomorrow: t ? Math.round(+t) : null };
+    const { job } = await api("/api/coach/start", { method: "POST", body });
     const started = Date.now();
     let misses = 0;
     for (;;) {
@@ -481,11 +542,23 @@ function css(v) {
   return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 }
 
+function renderModelCard(rm) {
+  const m = rm && rm.model;
+  $("#model-card").innerHTML = `<h3>My recovery model</h3>` + (m
+    ? `<p class="small">recovery tomorrow = ${m.a} + ${m.b} × recovery today ${m.c >= 0 ? "+" : "−"} ${Math.abs(m.c)} × strain ${m.d >= 0 ? "+" : "−"} ${Math.abs(m.d)} × hours of sleep</p>
+       <p class="muted small">${esc(m.in_words)} Data ${esc(m.first_day)} to ${esc(m.last_day)}; days without the strap or sleep left out.</p>`
+    : `<p class="muted small">Not enough days yet (needs 30 day pairs).</p>`) +
+    `<p class="small"><b>What really happened</b> (all my history): recovery the next morning after</p>
+     <table class="small"><tr><th>Strain</th><th>Days</th><th>Next recovery</th><th>Change</th><th>Green next</th></tr>${rm.evidence
+       .map((e) => `<tr><td>${e.strain}</td><td>${e.days}</td><td>${e.avg_next_recovery ?? "–"}${e.avg_next_recovery != null ? "%" : ""}</td><td>${e.avg_change != null ? (e.avg_change > 0 ? "+" : "") + e.avg_change : "–"}</td><td>${e.share_green_next ?? "–"}${e.share_green_next != null ? "%" : ""}</td></tr>`).join("")}</table>`;
+}
+
 async function loadTrends() {
   if (!window.Chart) {
     $("#trend-table").innerHTML = "<p class='muted'>Charts could not load.</p>";
   }
   const [rows, sum] = await Promise.all([api(`/api/days?n=${state.range}`), api("/api/strain-summary")]);
+  api("/api/recovery-model/" + (state.date || state.status.today)).then(renderModelCard).catch(() => {});
   $("#strain-summary").innerHTML = sum.days_with_strain
     ? `<h3>All my history</h3><p class="small">${sum.days_with_strain} days with strain, ${fmtDate(sum.first_date, { day: "numeric", month: "short", year: "numeric" })} – ${fmtDate(sum.last_date, { day: "numeric", month: "short", year: "numeric" })}. Highest: ${sum.max_strain}.</p>
       <div class="kpis">${Object.entries(sum.at_least).map(([t, n]) => `<div class="kpi"><div class="kpi-value">${n}</div><div class="kpi-label">days ≥ ${t}</div></div>`).join("")}</div>`
