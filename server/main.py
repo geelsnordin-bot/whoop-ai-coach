@@ -401,6 +401,98 @@ def _with_macros(plan: dict) -> dict:
     return plan
 
 
+# ---- food log ------------------------------------------------------------------
+
+@app.get("/api/foods")
+def foods():
+    return [{"name": k, "piece_g": v.get("piece"), "per100": dict(zip(("protein", "carbs", "fat"), v["per100"]))}
+            for k, v in nutrition.FOODS.items()]
+
+
+def _day_type_for_food(date: str) -> str:
+    """Which macro target applies: the type in my latest plan for that day, else my schedule."""
+    for row in db.rows("SELECT plan_json FROM plans ORDER BY id DESC LIMIT 10"):
+        for d in json.loads(row["plan_json"]).get("plan", []):
+            if d.get("date") == date:
+                return d["type"]
+    activity = db.get_schedule().get(dt.date.fromisoformat(date).weekday(), "free")
+    return {"free": "gym"}.get(activity, activity)
+
+
+def _food_day(date: str) -> dict:
+    entries = db.rows("SELECT * FROM food_log WHERE date = ? ORDER BY id", (date,))
+    totals = {k: round(sum(e[k] or 0 for e in entries), 1) for k in ("protein", "carbs", "fat")}
+    totals["kcal"] = nutrition.kcal(totals["protein"], totals["carbs"], totals["fat"])
+    day_type = _day_type_for_food(date)
+    target = nutrition.targets(routine()["weight_kg"], day_type)
+    remaining = None
+    if target:
+        remaining = {"protein": max(0, round(target["protein_g"] - totals["protein"])),
+                     "carbs": max(0, round(target["carbs_g"] - totals["carbs"])),
+                     "fat": max(0, round(target["fat_g"] - totals["fat"]))}
+        remaining["kcal"] = nutrition.kcal(remaining["protein"], remaining["carbs"], remaining["fat"])
+    return {"date": date, "day_type": day_type, "target": target, "eaten": entries,
+            "totals": totals, "remaining": remaining}
+
+
+@app.get("/api/food/{date}")
+def get_food(date: str):
+    _check_date(date)
+    return _food_day(date)
+
+
+class FoodEntry(BaseModel):
+    food: Optional[str] = None      # a name from /api/foods
+    grams: Optional[float] = None
+    text: Optional[str] = None      # or free text, e.g. "2 eggs and a bowl of rice"
+
+
+@app.post("/api/food/{date}")
+def add_food(date: str, e: FoodEntry):
+    _check_date(date)
+    time = now_local()[11:16]
+    if e.food:
+        if e.food not in nutrition.FOODS or not e.grams or not 0 < e.grams <= 3000:
+            raise HTTPException(400, "pick a food and an amount between 1 and 3000 g")
+        items = [{"name": e.food, "grams": e.grams, **nutrition.food_macros(e.food, e.grams)}]
+    elif e.text and e.text.strip():
+        try:
+            parsed = coach.parse_food(e.text.strip()[:300])
+        except coach.CoachError as err:
+            raise HTTPException(503, str(err))
+        items = [{"name": i.name, "grams": i.grams, "protein": i.protein_g, "carbs": i.carbs_g, "fat": i.fat_g}
+                 for i in parsed]
+    else:
+        raise HTTPException(400, "pick a food or type what you ate")
+    with db.session() as c:
+        for i in items:
+            c.execute("INSERT INTO food_log(date, time, name, grams, protein, carbs, fat) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (date, time, i["name"], i["grams"], i["protein"], i["carbs"], i["fat"]))
+    return _food_day(date)
+
+
+@app.delete("/api/food/entry/{eid}")
+def delete_food(eid: int):
+    with db.session() as c:
+        c.execute("DELETE FROM food_log WHERE id = ?", (eid,))
+    return {"ok": True}
+
+
+@app.post("/api/food/{date}/suggest")
+def suggest_food(date: str):
+    _check_date(date)
+    day = _food_day(date)
+    if not day["remaining"]:
+        raise HTTPException(400, "Fill in your weight in Settings first, so the app knows your targets.")
+    eaten = [{k: e[k] for k in ("time", "name", "grams")} for e in day["eaten"]]
+    try:
+        s = coach.suggest_food(day["remaining"], eaten, routine(), now_local()[11:16],
+                               db.get_setting("language", "English"))
+    except coach.CoachError as err:
+        raise HTTPException(503, str(err))
+    return s.model_dump()
+
+
 @app.get("/api/coach/context/{date}")
 def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""

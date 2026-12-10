@@ -63,6 +63,24 @@
         <div id="coach-body" class="muted">Ask the coach for a plan based on this day and your own similar days.</div>
       </div>
 
+      <div class="card" id="food-card">
+        <div class="eyebrow">Food this day</div>
+        <div id="food-summary" class="small"></div>
+        <ul id="food-list" class="food-list"></ul>
+        <div class="row food-add">
+          <select id="food-pick" aria-label="Food"></select>
+          <input id="food-qty" type="number" min="1" step="1" inputmode="decimal" aria-label="Amount">
+          <select id="food-unit" aria-label="Unit"></select>
+          <button class="btn" id="food-add">Add</button>
+        </div>
+        <div class="row">
+          <input id="food-text" type="text" placeholder="Or type it: 2 eggs and a bowl of rice">
+          <button class="btn" id="food-text-add">Add</button>
+        </div>
+        <button class="btn primary" id="food-suggest">What should I still eat?</button>
+        <div id="food-suggestions" class="small"></div>
+      </div>
+
       <details class="card" id="similar-card" open>
         <summary>My similar days <span class="muted small">(what happened next)</span></summary>
         <div id="similar"></div>

@@ -26,7 +26,10 @@ class Run(BaseModel):
 class Meal(BaseModel):
     time: str = Field(description="Clock time, e.g. '07:30'")
     name: str = Field(description="e.g. 'Breakfast', 'Pre-workout snack', 'Dinner'")
-    what: str = Field(description="Simple food suggestion with the focus, e.g. 'Rice, chicken, vegetables (carbs + 40 g protein)'")
+    what: str = Field(description="Concrete foods with amounts, e.g. '100 g oats, 300 ml milk, 1 banana'")
+    protein_g: Optional[float] = None
+    carbs_g: Optional[float] = None
+    fat_g: Optional[float] = None
 
 
 class PlanDay(BaseModel):
@@ -123,7 +126,8 @@ You are not a dietitian: keep it general. Respect "food_notes" in "my_routine" (
 cooking or not).
 - Macros: "my_macro_targets" gives grams of protein, carbs and fat (and kcal) per type of day, \
 worked out from his weight. Make each day's meals add up to roughly the target for that day's type \
-(within about 10%). If it is empty, his weight is missing: say so in data_gaps.
+(within about 10%). Give every meal concrete foods with grams and its own protein, carbs and fat. \
+If it is empty, his weight is missing: say so in data_gaps.
 - Food must fit where he lives ("food_region" in "my_routine"):
   - Korea: he does NOT want Korean dishes. Plan simple meals he makes himself from cheap, \
 high-value groceries that are easy to buy in Korea: Coupang, E-mart or Homeplus and convenience \
@@ -145,23 +149,22 @@ class CoachError(Exception):
     pass
 
 
-def make_plan(context: dict, language: str = "English", season: str = "rugby") -> tuple[CoachPlan, str]:
+def _ask(system: str, user: str, output_format, effort: str, max_tokens: int = 16000):
+    """One structured call to Claude; turns API problems into a readable CoachError."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise CoachError("ANTHROPIC_API_KEY is not set. Add it to the .env file and restart the app.")
     client = anthropic.Anthropic()
-    user = (f"Write my plan. Answer in {language}.\n\n"
-            f"<whoop_data>\n{json.dumps(context, indent=1, default=str)}\n</whoop_data>")
     try:
         response = client.beta.messages.parse(
             model=MODEL,
-            max_tokens=16000,
-            system=system_prompt(season),
-            output_config={"effort": "high"},
+            max_tokens=max_tokens,
+            system=system,
+            output_config={"effort": effort},
             # If Claude declines for a safety reason, the API retries on a fallback model.
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
             messages=[{"role": "user", "content": user}],
-            output_format=CoachPlan,
+            output_format=output_format,
         )
     except anthropic.AuthenticationError as e:
         raise CoachError("The Anthropic API key is invalid.") from e
@@ -177,3 +180,64 @@ def make_plan(context: dict, language: str = "English", season: str = "rugby") -
     if response.stop_reason == "max_tokens" or response.parsed_output is None:
         raise CoachError("Claude's answer was cut off. Try again.")
     return response.parsed_output, response.model
+
+
+def make_plan(context: dict, language: str = "English", season: str = "rugby") -> tuple[CoachPlan, str]:
+    user = (f"Write my plan. Answer in {language}.\n\n"
+            f"<whoop_data>\n{json.dumps(context, indent=1, default=str)}\n</whoop_data>")
+    return _ask(system_prompt(season), user, CoachPlan, effort="high")
+
+
+# ---- food log -------------------------------------------------------------------
+
+class FoodItem(BaseModel):
+    name: str = Field(description="Short name, e.g. 'Eggs' or 'Cooked white rice'")
+    grams: float = Field(description="Estimated amount in grams (or ml for drinks)")
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class FoodParse(BaseModel):
+    items: list[FoodItem]
+
+
+FOOD_SYSTEM = """You turn a short description of what someone ate into food items with \
+estimated grams and macros (protein, carbs, fat in grams). Use normal nutrition values for \
+the food as sold in Korea when it matters (e.g. a convenience-store chicken breast pack is \
+about 100 g, a bowl of cooked rice (hetbahn) about 210 g, an egg about 50 g). When an amount \
+is not given, use one normal portion. Round to whole grams."""
+
+
+def parse_food(text: str) -> list[FoodItem]:
+    parsed, _ = _ask(FOOD_SYSTEM, f"I ate: {text}", FoodParse, effort="low", max_tokens=4000)
+    return parsed.items
+
+
+class FoodSuggestion(BaseModel):
+    time: str = Field(description="When to eat it, e.g. '15:30' or 'after training'")
+    what: str = Field(description="Concrete food with amounts, e.g. '200 g chicken breast + 300 g cooked rice'")
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class FoodSuggestions(BaseModel):
+    suggestions: list[FoodSuggestion] = Field(description="2-4 meals or snacks for the rest of today")
+    note: str = Field(description="One short sentence, e.g. what to watch for")
+
+
+def suggest_food(remaining: dict, eaten: list[dict], routine: dict, now: str, language: str) -> FoodSuggestions:
+    system = ("You are the nutrition side of a personal training coach for Nordin, who trains gym and "
+              "cardio for strength, muscle and conditioning. You get the macros he still needs today, "
+              "what he already ate and his routine (training time, food region, food notes). "
+              "Suggest what he should still eat today to reach his remaining macros. "
+              "Use cheap, simple foods he can buy where he lives (food_region): in Korea no Korean dishes, "
+              "but budget groceries from Coupang, E-mart or Homeplus and convenience stores (GS25, CU, "
+              "7-Eleven). Respect food_notes. Give concrete amounts in grams so the totals come close "
+              "to the remaining macros; if almost nothing is left, suggest a small snack or nothing.")
+    user = (f"Answer in {language}. Time now: {now}.\n"
+            + json.dumps({"remaining_today": remaining, "eaten_today": eaten, "my_routine": routine},
+                         indent=1, default=str))
+    parsed, _ = _ask(system, user, FoodSuggestions, effort="low", max_tokens=4000)
+    return parsed

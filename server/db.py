@@ -65,6 +65,16 @@ CREATE TABLE IF NOT EXISTS targets (
     date TEXT PRIMARY KEY,
     recovery INTEGER                -- the recovery % I want to wake up with that day
 );
+CREATE TABLE IF NOT EXISTS food_log (
+    id {SERIAL},
+    date TEXT NOT NULL,
+    time TEXT,
+    name TEXT NOT NULL,
+    grams {REAL},
+    protein {REAL},
+    carbs {REAL},
+    fat {REAL}
+);
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT

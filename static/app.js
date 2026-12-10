@@ -131,6 +131,7 @@ async function loadDay() {
   }));
 
   renderPlan(d.plan, d.data_gaps);
+  loadFood();
   renderSimilar(d.similar_days);
   renderHardDays(d.after_hard_days);
   $("#day-note").value = day.note || "";
@@ -212,7 +213,8 @@ function planHtml(plan) {
         extra += `<div class="sleep-line">🍽 ${p.macros.protein_g} g protein · ${p.macros.carbs_g} g carbs · ${p.macros.fat_g} g fat · ~${p.macros.kcal} kcal</div>`;
       if (p.meals && p.meals.length)
         extra += `<details class="meals"><summary>🍽 Meals (${p.meals.length})</summary><ul>${p.meals
-          .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}</li>`).join("")}</ul></details>`;
+          .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}${m.protein_g != null
+            ? ` <span class="muted">(P ${Math.round(m.protein_g)} · C ${Math.round(m.carbs_g ?? 0)} · F ${Math.round(m.fat_g ?? 0)})</span>` : ""}</li>`).join("")}</ul></details>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
         <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })
@@ -261,6 +263,78 @@ async function askCoach() {
     btn.disabled = false;
   }
 }
+
+// ---------- food log ----------
+async function loadFood() {
+  if (!state.foods) {
+    state.foods = await api("/api/foods");
+    $("#food-pick").innerHTML = state.foods.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join("");
+    $("#food-pick").onchange = foodUnits;
+    foodUnits();
+  }
+  renderFood(await api("/api/food/" + state.date));
+}
+
+function foodUnits() {
+  const f = state.foods[+$("#food-pick").value];
+  $("#food-unit").innerHTML = (f.piece_g ? `<option value="${f.piece_g}">pcs (${f.piece_g} g)</option>` : "") + `<option value="1">g</option>`;
+  $("#food-qty").value = f.piece_g ? 1 : 100;
+}
+
+function renderFood(day) {
+  const t = day.target, e = day.totals;
+  const bar = (label, got, want) => {
+    const pct = want ? Math.min(100, Math.round((got / want) * 100)) : 0;
+    return `<div class="fbar"><span>${label}</span><div class="track"><i style="width:${pct}%"></i></div>
+      <b>${Math.round(got)} / ${want ?? "–"}</b></div>`;
+  };
+  $("#food-summary").innerHTML = t
+    ? `<p class="muted">Target for a ${esc(typeLabel(day.day_type))} day. Still to eat: <b>${day.remaining.protein} g protein · ${day.remaining.carbs} g carbs · ${day.remaining.fat} g fat</b> (~${day.remaining.kcal} kcal)</p>
+      ${bar("Protein", e.protein, t.protein_g)}${bar("Carbs", e.carbs, t.carbs_g)}${bar("Fat", e.fat, t.fat_g)}${bar("kcal", e.kcal, t.kcal)}`
+    : `<p class="muted">Fill in your weight in Settings → My routine to see your targets. Eaten so far: ${Math.round(e.protein)} g protein · ${Math.round(e.carbs)} g carbs · ${Math.round(e.fat)} g fat.</p>`;
+  $("#food-list").innerHTML = day.eaten
+    .map((x) => `<li><span class="muted">${esc(x.time || "")}</span> ${esc(x.name)} <span class="muted">${Math.round(x.grams)} g · P ${Math.round(x.protein)} · C ${Math.round(x.carbs)} · F ${Math.round(x.fat)}</span>
+      <button class="icon-x" data-id="${x.id}" aria-label="Remove">✕</button></li>`).join("");
+  $$("#food-list .icon-x").forEach((b) => (b.onclick = async () => {
+    await api(`/api/food/entry/${b.dataset.id}`, { method: "DELETE" });
+    loadFood();
+  }));
+}
+
+$("#food-add").onclick = async () => {
+  const f = state.foods[+$("#food-pick").value];
+  const grams = +$("#food-qty").value * +$("#food-unit").value;
+  renderFood(await api("/api/food/" + state.date, { method: "POST", body: { food: f.name, grams } }));
+  toast(`Added ${f.name}`);
+};
+$("#food-text-add").onclick = async (ev) => {
+  const text = $("#food-text").value.trim();
+  if (!text) return;
+  ev.target.disabled = true;
+  try {
+    renderFood(await api("/api/food/" + state.date, { method: "POST", body: { text } }));
+    $("#food-text").value = "";
+    toast("Added");
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    ev.target.disabled = false;
+  }
+};
+$("#food-suggest").onclick = async (ev) => {
+  ev.target.disabled = true;
+  $("#food-suggestions").innerHTML = `<span class="spinner"></span>Working out what you still need…`;
+  try {
+    const s = await api(`/api/food/${state.date}/suggest`, { method: "POST" });
+    $("#food-suggestions").innerHTML = `<ul>${s.suggestions.map((x) => `<li><b>${esc(x.time)}</b> ${esc(x.what)}
+      <span class="muted">(P ${Math.round(x.protein_g)} · C ${Math.round(x.carbs_g)} · F ${Math.round(x.fat_g)})</span></li>`).join("")}</ul>
+      <p class="muted">${esc(s.note)}</p>`;
+  } catch (err) {
+    $("#food-suggestions").innerHTML = `<div class="gaps">${esc(err.message)}</div>`;
+  } finally {
+    ev.target.disabled = false;
+  }
+};
 
 // ---------- trends ----------
 function css(v) {

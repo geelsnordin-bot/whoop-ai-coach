@@ -11,7 +11,7 @@ def client(tmp_path, monkeypatch):
     if pg:
         import psycopg
         with psycopg.connect(pg, autocommit=True) as c:
-            c.execute("DROP TABLE IF EXISTS days, workouts, day_notes, schedule, plans, settings")
+            c.execute("DROP TABLE IF EXISTS days, workouts, day_notes, schedule, plans, settings, targets, food_log")
         monkeypatch.setenv("DATABASE_URL", pg)
     else:
         monkeypatch.delenv("DATABASE_URL", raising=False)
@@ -314,3 +314,25 @@ def test_macro_targets_from_weight_and_day_type(client, monkeypatch):
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-24"}).json()
     assert p["plan"][0]["macros"] == nutrition.targets(90, "rest") and p["shopping_list"] == ["Eggs 30 (Coupang)"]
+
+
+def test_food_log_shows_what_is_left_today(client, monkeypatch):
+    from server import coach, main
+    client.put("/api/settings", json={"weight_kg": 90})
+    client.put("/api/schedule", json=[{"weekday": 1, "activity": "gym"}])  # 2026-11-24 is a Tuesday
+    day = client.get("/api/food/2026-11-24").json()
+    assert day["day_type"] == "gym" and day["remaining"]["protein"] == 180
+    day = client.post("/api/food/2026-11-24", json={"food": "Chicken breast (cooked / ready pack)", "grams": 200}).json()
+    assert day["totals"]["protein"] == 62 and day["remaining"]["protein"] == 118
+    assert client.post("/api/food/2026-11-24", json={"food": "Pizza", "grams": 100}).status_code == 400
+    # Free text goes through Claude (mocked here).
+    monkeypatch.setattr(main.coach, "parse_food", lambda text: [
+        coach.FoodItem(name="Eggs", grams=100, protein_g=12.6, carbs_g=0.7, fat_g=9.5)])
+    day = client.post("/api/food/2026-11-24", json={"text": "2 eggs"}).json()
+    assert len(day["eaten"]) == 2 and day["remaining"]["protein"] == 105
+    client.delete(f"/api/food/entry/{day['eaten'][0]['id']}")
+    assert len(client.get("/api/food/2026-11-24").json()["eaten"]) == 1
+    monkeypatch.setattr(main.coach, "suggest_food", lambda *a: coach.FoodSuggestions(
+        suggestions=[coach.FoodSuggestion(time="19:00", what="300 g rice + 150 g tuna", protein_g=45, carbs_g=84, fat_g=2)],
+        note="ok"))
+    assert client.post("/api/food/2026-11-24/suggest").json()["suggestions"][0]["time"] == "19:00"
