@@ -213,43 +213,36 @@ function renderPlan(plan, gaps) {
 }
 
 function planHtml(plan) {
-  const days = plan.plan
-    .map((p) => {
-      let what = "";
-      if (p.exercises && p.exercises.length)
-        what += `<ul>${p.exercises.map((e) => `<li>${esc(e.name)} ${e.sets}×${esc(e.reps)}${e.load ? ` <span class="muted">(${esc(e.load)})</span>` : ""}</li>`).join("")}</ul>`;
-      if (p.run)
-        what += `<div>${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>`;
-      let extra = "";
-      if (p.bedtime || p.wake_time)
-        extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
-      if (p.target_strain != null || p.expected_recovery != null)
-        extra += `<div class="sleep-line">🎯 Strain ${p.target_strain != null ? esc(String(p.target_strain)) : "–"} · ${
-          p.recovery_source === "measured" ? "recovery" : "expected recovery"} ${p.expected_recovery != null ? esc(String(p.expected_recovery)) + "%" : "–"}${
-          p.recovery_source ? ` <span class="muted">(${p.recovery_source === "measured" ? "measured" : "my model"})</span>` : ""}</div>`;
-      if (p.target_recovery != null)
-        extra += `<div class="sleep-line">🎯 Your target: ${esc(String(p.target_recovery))}% ${p.expected_recovery != null
-          ? (p.expected_recovery >= p.target_recovery ? "· on track ✅" : `· ${p.target_recovery - p.expected_recovery}% short`) : ""}</div>`;
-      if (p.max_strain_for_target && p.max_strain_for_target.max_strain != null)
-        extra += `<div class="sleep-line">⚠️ Max strain ${esc(String(p.max_strain_for_target.max_strain))} this day to reach your ${esc(String(p.max_strain_for_target.target))}% target on ${esc(p.max_strain_for_target.weekday || p.max_strain_for_target.date)}</div>`;
-      return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
-        <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
-    })
-    .join("");
-  const gaps = plan.data_gaps && plan.data_gaps.length
-    ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
-  const rm = plan.recovery_model;
-  const modelNote = rm && rm.in_words ? `<p class="muted small">📈 ${esc(rm.in_words)}</p>` : "";
-  const sci = plan.principles && plan.principles.length
-    ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+  // Simple on purpose: what to do, how hard, when to sleep. Everything else sits behind "Why this plan?".
+  const p = plan.plan[0];
+  if (!p) return `<p class="muted">No plan.</p>`;
   const lim = plan.today_limit, tm = plan.tomorrow;
-  const limitHtml = lim && lim.target_tomorrow != null
-    ? `<p class="insight">⚡ To wake up with ${lim.target_tomorrow}% tomorrow: max strain ${lim.max_strain ?? "–"} today${
-        tm && tm.expected_recovery != null ? `. This plan → expected ${tm.expected_recovery}% tomorrow ${tm.target != null && tm.expected_recovery >= tm.target ? "✅" : ""}` : ""}</p>` : "";
-  return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
-    <p class="insight">${esc(plan.insight)}</p>
-    ${limitHtml}${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${modelNote}${sci}${gaps}
-    <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
+  const maxS = lim && lim.max_strain != null ? lim.max_strain : null;
+  const ex = p.exercises && p.exercises.length
+    ? `<table class="todo"><tbody>${p.exercises.map((e) => `<tr><td>${esc(e.name)}</td><td class="num">${e.sets}×${esc(e.reps)}</td><td class="muted">${esc(e.load || "")}</td></tr>`).join("")}</tbody></table>` : "";
+  const run = p.run
+    ? `<div class="todo-run">🏃 ${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>` : "";
+  const nums = [
+    p.target_strain != null ? `<div><span>Strain today</span><b>${esc(String(p.target_strain))}</b>${maxS != null ? `<small>max ${maxS}</small>` : ""}</div>` : "",
+    tm && tm.expected_recovery != null ? `<div><span>Recovery tomorrow</span><b>${tm.expected_recovery}%</b>${tm.target != null ? `<small>goal ${tm.target}% ${tm.expected_recovery >= tm.target ? "✅" : ""}</small>` : ""}</div>` : "",
+    p.bedtime || p.wake_time ? `<div><span>Sleep</span><b>${esc(p.bedtime || "–")}</b><small>up ${esc(p.wake_time || "–")}</small></div>` : "",
+  ].join("");
+  const why = [
+    `<p><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>`,
+    `<p>${esc(plan.insight)}</p>`,
+    plan.target_check ? `<p><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : "",
+    plan.recovery_model && plan.recovery_model.in_words ? `<p>📈 ${esc(plan.recovery_model.in_words)}</p>` : "",
+    plan.principles && plan.principles.length ? `<p><b>🔬 Research</b></p><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "",
+    plan.data_gaps && plan.data_gaps.length ? `<p><b>Missing data</b></p><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : "",
+  ].join("");
+  return `<div class="today-plan">
+    <div class="tp-title ${typeClass(p.type)}">${esc(p.title)}</div>
+    <div class="tp-nums">${nums}</div>
+    ${ex}${run}
+    ${p.details ? `<p class="tp-tip">💡 ${esc(p.details)}</p>` : ""}
+    <details class="tp-why"><summary>Why this plan?</summary>${why}
+      <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p></details>
+  </div>`;
 }
 
 function feedbackHtml(plan) {
@@ -313,19 +306,20 @@ function showLimit(rm) {
   }
   const row = lim.strain_table.filter((r) => r.expected != null)
     .map((r) => `<span class="chip-s ${lim.target_tomorrow != null && r.expected >= lim.target_tomorrow ? "ok" : ""}">${r.strain} → ${r.expected}%</span>`).join("");
-  const head = lim.target_tomorrow == null
-    ? `Fill in the recovery you want tomorrow to see how hard you can train today.`
-    : lim.max_strain == null
-      ? `⚡ ${lim.target_tomorrow}% tomorrow is out of reach even with rest, according to my model.`
-      : `⚡ Recovery today ${lim.recovery_today}% → <b>train up to strain ${lim.max_strain}</b> to wake up with ${lim.target_tomorrow}%`;
+  if (lim.target_tomorrow == null) {
+    el.innerHTML = `<span class="muted">Fill in the recovery you want tomorrow.</span>`;
+    return;
+  }
+  const head = lim.max_strain == null
+    ? `⚡ ${lim.target_tomorrow}% tomorrow is out of reach even with rest.`
+    : `⚡ Max strain today: <b>${lim.max_strain}</b>`;
   const h = lim.history;
-  const hist = !h || lim.target_tomorrow == null ? "" : `<div class="limit-line">📊 <b>My history</b>: on ${h.days} days
-    ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"} I woke up with
-    ≥${lim.target_tomorrow}% the next morning <b>${h.reached}×</b>${h.reached ? `, with strain <b>${h.strain_median}</b>
-    (up to ${h.strain_high})` : ""}.
-    <span class="muted small">${h.bands.map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</span></div>`;
-  el.innerHTML = `${head} <span class="muted">(my model, ±${rm.model.typical_error}%)</span>${hist}
-    <div class="strain-row"><span class="muted small">Strain today → recovery tomorrow:</span> ${row}</div>`;
+  const hist = !h ? "" : `<p>📊 My history: on ${h.days} days ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"}
+    I reached ≥${lim.target_tomorrow}% the next morning ${h.reached}×${h.reached ? `, with strain ${h.strain_median} (up to ${h.strain_high})` : ""}.<br>
+    <span class="muted">${h.bands.map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</span></p>`;
+  el.innerHTML = `${head}<details class="tp-why"><summary>How is this calculated?</summary>
+    <p>Recovery today ${lim.recovery_today}%. My model (±${rm.model.typical_error}%), strain today → recovery tomorrow:</p>
+    <div class="strain-row">${row}</div>${hist}</details>`;
 }
 
 async function askCoach() {

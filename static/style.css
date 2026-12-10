@@ -246,7 +246,7 @@ th { font-size: 13px; }
 
 /* coach card: target + sleep -> how hard I can train today */
 .coach-inputs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
-.coach-inputs label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9a9a9a; flex: 1 1 120px; }
+.coach-inputs label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9a9a9a; flex: 1 1 0; min-width: 0; }
 .coach-inputs input { width: 100%; }
 .limit-line { font-size: 14px; margin: 4px 0 10px; line-height: 1.4; }
 .limit-line b { color: #16ec06; }
@@ -255,3 +255,23 @@ th { font-size: 13px; }
 .strain-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .chip-s { font-size: 12px; padding: 2px 7px; border-radius: 10px; background: #1b1b1b; border: 1px solid #2a2a2a; }
 .chip-s.ok { border-color: #16ec06; color: #16ec06; }
+
+/* simple daily plan */
+.today-plan { margin-top: 6px; }
+.tp-title { font-family: "Barlow Condensed", sans-serif; font-weight: 800; font-size: 26px; text-transform: uppercase; letter-spacing: .02em; line-height: 1.1; margin-bottom: 10px; }
+.tp-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.tp-nums div { background: #111; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.tp-nums span { font-size: 11px; color: #9a9a9a; text-transform: uppercase; letter-spacing: .05em; }
+.tp-nums b { font-family: "Barlow Condensed", sans-serif; font-size: 26px; color: #16ec06; line-height: 1.1; }
+.tp-nums small { font-size: 12px; color: #9a9a9a; }
+table.todo { width: 100%; border-collapse: collapse; font-size: 15px; }
+table.todo td { padding: 7px 4px; border-top: 1px solid var(--border); }
+table.todo td.num { white-space: nowrap; font-weight: 700; text-align: right; padding-right: 10px; }
+table.todo td.muted { font-size: 13px; }
+.todo-run { padding: 8px 4px; border-top: 1px solid var(--border); font-size: 15px; }
+.tp-tip { font-size: 14px; color: var(--text-2); margin: 10px 0 6px; }
+details.tp-why { margin-top: 8px; font-size: 13px; color: var(--text-2); }
+details.tp-why summary { cursor: pointer; color: #9a9a9a; }
+details.tp-why p { margin: 6px 0; }
+details.tp-why ul { margin: 4px 0; padding-left: 18px; }
+.coach-inputs input { padding-left: 8px; padding-right: 4px; }
