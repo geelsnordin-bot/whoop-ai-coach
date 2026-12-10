@@ -65,10 +65,11 @@
 
       <div class="card" id="food-card">
         <div class="eyebrow">Food this day</div>
+        <p class="muted small">Log what you ate (pick a food, or just type it). The bars show what you still need today.</p>
         <div id="food-summary" class="small"></div>
         <ul id="food-list" class="food-list"></ul>
         <div class="row food-add">
-          <select id="food-pick" aria-label="Food"></select>
+          <input id="food-pick" list="food-options" type="search" placeholder="Search a food, e.g. chicken" aria-label="Food" autocomplete="off">
           <input id="food-qty" type="number" min="1" step="1" inputmode="decimal" aria-label="Amount">
           <select id="food-unit" aria-label="Unit"></select>
           <button class="btn" id="food-add">Add</button>
@@ -77,9 +78,35 @@
           <input id="food-text" type="text" placeholder="Or type it: 2 eggs and a bowl of rice">
           <button class="btn" id="food-text-add">Add</button>
         </div>
+        <details class="custom-food">
+          <summary class="small">+ Add my own product (from the label)</summary>
+          <div class="row"><input id="cf-name" type="text" placeholder="Name, e.g. CU chicken breast spicy"></div>
+          <div class="row cf-macros">
+            <label class="small">Protein<input id="cf-p" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
+            <label class="small">Carbs<input id="cf-c" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
+            <label class="small">Fat<input id="cf-f" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
+            <label class="small">1 piece (g)<input id="cf-piece" type="number" min="1" step="1" inputmode="numeric" placeholder="opt."></label>
+          </div>
+          <p class="muted small">Grams per 100 g, as on the label.</p>
+          <button class="btn" id="cf-save">Save product</button>
+        </details>
+        <datalist id="food-options"></datalist>
         <button class="btn primary" id="food-suggest">What should I still eat?</button>
         <div id="food-suggestions" class="small"></div>
       </div>
+
+      <details class="card" id="pantry-card">
+        <summary>What I have at home <span class="muted small">(the coach uses this first)</span></summary>
+        <p class="muted small">Search a food, fill in roughly how much you have (grams; empty if you don't know) and add it. Then press Save.</p>
+        <div class="row">
+          <input id="pantry-pick" list="food-options" type="search" placeholder="Search, e.g. chicken" autocomplete="off">
+          <input id="pantry-g" type="number" min="0" step="50" inputmode="numeric" placeholder="g">
+          <button class="btn" id="pantry-add">Add</button>
+        </div>
+        <ul id="pantry-list" class="food-list"></ul>
+        <div class="row"><input id="pantry-other" type="text" placeholder="Anything else, e.g. 2 bags of frozen dumplings, kimchi"></div>
+        <button class="btn primary" id="pantry-save">Save</button>
+      </details>
 
       <details class="card" id="similar-card" open>
         <summary>My similar days <span class="muted small">(what happened next)</span></summary>

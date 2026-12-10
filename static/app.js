@@ -265,21 +265,24 @@ async function askCoach() {
 }
 
 // ---------- food log ----------
+async function loadFoods() {
+  state.foods = await api("/api/foods");
+  state.foodByName = Object.fromEntries(state.foods.map((f) => [f.name, f]));
+  $("#food-options").innerHTML = state.foods.map((f) => `<option value="${esc(f.name)}"></option>`).join("");
+}
+
 async function loadFood() {
-  if (!state.foods) {
-    state.foods = await api("/api/foods");
-    $("#food-pick").innerHTML = state.foods.map((f, i) => `<option value="${i}">${esc(f.name)}</option>`).join("");
-    $("#food-pick").onchange = foodUnits;
-    foodUnits();
-  }
+  if (!state.foods) await loadFoods();
   renderFood(await api("/api/food/" + state.date));
+  loadPantry();
 }
 
 function foodUnits() {
-  const f = state.foods[+$("#food-pick").value];
-  $("#food-unit").innerHTML = (f.piece_g ? `<option value="${f.piece_g}">pcs (${f.piece_g} g)</option>` : "") + `<option value="1">g</option>`;
-  $("#food-qty").value = f.piece_g ? 1 : 100;
+  const f = state.foodByName[$("#food-pick").value];
+  $("#food-unit").innerHTML = (f && f.piece_g ? `<option value="${f.piece_g}">pcs (${f.piece_g} g)</option>` : "") + `<option value="1">g</option>`;
+  $("#food-qty").value = f && f.piece_g ? 1 : 100;
 }
+$("#food-pick").oninput = foodUnits;
 
 function renderFood(day) {
   const t = day.target, e = day.totals;
@@ -302,9 +305,11 @@ function renderFood(day) {
 }
 
 $("#food-add").onclick = async () => {
-  const f = state.foods[+$("#food-pick").value];
+  const f = state.foodByName[$("#food-pick").value];
+  if (!f) { toast("Pick a food from the list, or type what you ate below"); return; }
   const grams = +$("#food-qty").value * +$("#food-unit").value;
   renderFood(await api("/api/food/" + state.date, { method: "POST", body: { food: f.name, grams } }));
+  $("#food-pick").value = "";
   toast(`Added ${f.name}`);
 };
 $("#food-text-add").onclick = async (ev) => {
@@ -321,6 +326,16 @@ $("#food-text-add").onclick = async (ev) => {
     ev.target.disabled = false;
   }
 };
+$("#cf-save").onclick = async () => {
+  const num = (id) => ($(id).value === "" ? null : +$(id).value);
+  const body = { name: $("#cf-name").value, protein: num("#cf-p") ?? 0, carbs: num("#cf-c") ?? 0, fat: num("#cf-f") ?? 0, piece_g: num("#cf-piece") };
+  await api("/api/foods", { method: "POST", body });
+  await loadFoods();
+  $("#food-pick").value = body.name.trim();
+  foodUnits();
+  ["#cf-name", "#cf-p", "#cf-c", "#cf-f", "#cf-piece"].forEach((id) => ($(id).value = ""));
+  toast("Product saved. You can add it now.");
+};
 $("#food-suggest").onclick = async (ev) => {
   ev.target.disabled = true;
   $("#food-suggestions").innerHTML = `<span class="spinner"></span>Working out what you still need…`;
@@ -334,6 +349,39 @@ $("#food-suggest").onclick = async (ev) => {
   } finally {
     ev.target.disabled = false;
   }
+};
+
+// ---------- what I have at home ----------
+async function loadPantry() {
+  state.pantry = await api("/api/pantry");
+  $("#pantry-other").value = state.pantry.other || "";
+  renderPantry();
+}
+
+function renderPantry() {
+  $("#pantry-list").innerHTML = Object.entries(state.pantry.items)
+    .map(([name, g]) => `<li>${esc(name)} <span class="muted">${g != null ? Math.round(g) + " g" : "amount unknown"}</span>
+      <button class="icon-x" data-name="${esc(name)}" aria-label="Remove">✕</button></li>`).join("")
+    || `<li class="muted">Nothing yet.</li>`;
+  $$("#pantry-list .icon-x").forEach((b) => (b.onclick = () => {
+    state.pantry.items = Object.fromEntries(Object.entries(state.pantry.items).filter(([k]) => k !== b.dataset.name));
+    renderPantry();
+  }));
+}
+
+$("#pantry-add").onclick = () => {
+  const name = $("#pantry-pick").value;
+  if (!state.foodByName[name]) { toast("Pick a food from the list (or add your own product above)"); return; }
+  const g = $("#pantry-g").value;
+  state.pantry.items[name] = g ? +g : null;
+  $("#pantry-pick").value = "";
+  $("#pantry-g").value = "";
+  renderPantry();
+};
+$("#pantry-save").onclick = async () => {
+  state.pantry = await api("/api/pantry", { method: "PUT", body: { items: state.pantry.items, other: $("#pantry-other").value } });
+  renderPantry();
+  toast("Saved what you have at home");
 };
 
 // ---------- trends ----------

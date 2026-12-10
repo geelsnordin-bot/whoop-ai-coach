@@ -134,6 +134,8 @@ high-value groceries that are easy to buy in Korea: Coupang, E-mart or Homeplus 
 stores (GS25, CU, 7-Eleven) for on the go. Think rice, oats, eggs, chicken breast (also frozen or \
 ready-to-eat packs), canned tuna, pork loin, tofu, milk, Greek yogurt, bananas, sweet potatoes, \
 frozen vegetables, peanut butter, protein powder. Prefer what gives the most protein per won.
+  - "food_at_home" is what he already has at home (with grams when known). Use it first, \
+spread over the coming days, before adding anything new to the shopping list.
   - Netherlands: normal Dutch supermarket food (e.g. Albert Heijn), budget-friendly.
   - Anywhere: simple, cheap food he can buy anywhere.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
@@ -234,7 +236,8 @@ def suggest_food(remaining: dict, eaten: list[dict], routine: dict, now: str, la
               "Suggest what he should still eat today to reach his remaining macros. "
               "Use cheap, simple foods he can buy where he lives (food_region): in Korea no Korean dishes, "
               "but budget groceries from Coupang, E-mart or Homeplus and convenience stores (GS25, CU, "
-              "7-Eleven). Respect food_notes. Give concrete amounts in grams so the totals come close "
+              "7-Eleven). Respect food_notes. Use what he has at home first (food_at_home in my_routine). "
+              "Give concrete amounts in grams so the totals come close "
               "to the remaining macros; if almost nothing is left, suggest a small snack or nothing.")
     user = (f"Answer in {language}. Time now: {now}.\n"
             + json.dumps({"remaining_today": remaining, "eaten_today": eaten, "my_routine": routine},

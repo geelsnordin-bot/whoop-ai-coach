@@ -28,11 +28,22 @@ def _r(x, n=1):
     return None if x is None else round(x, n)
 
 
+ROUNDING = {"recovery": 0, "strain": 1, "hrv": 1, "rhr": 0, "sleep_hours": 2, "sleep_performance": 0}
+
+
+def _rounded(row: dict) -> dict:
+    """WHOOP sends e.g. strain 14.512912; show and send it as 14.5."""
+    for k, n in ROUNDING.items():
+        if row.get(k) is not None:
+            row[k] = round(row[k], n) if n else int(round(row[k]))
+    return row
+
+
 class Data:
     """All days + workouts loaded once per request."""
 
     def __init__(self):
-        self.days = {r["date"]: r for r in db.rows("SELECT * FROM days ORDER BY date")}
+        self.days = {r["date"]: _rounded(r) for r in db.rows("SELECT * FROM days ORDER BY date")}
         self.workouts: dict[str, list[dict]] = {}
         for w in db.rows("SELECT * FROM workouts ORDER BY start"):
             self.workouts.setdefault(w["date"], []).append(w)
