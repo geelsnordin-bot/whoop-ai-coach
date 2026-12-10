@@ -272,6 +272,32 @@ def options(m: dict, days: dict, d: str, target: float | None = None, today: lis
     return {"table": table, "max_strain": best}
 
 
+def from_history(days: dict, d: str, rec_today: float | None, target: float | None) -> dict | None:
+    """No model, just my own past: days that started like today (recovery within ±10%), and how
+    hard I trained on the ones where I still woke up with the target the next morning."""
+    if rec_today is None or target is None:
+        return None
+    rows = [r for r in next_rows(days) if r["date"] < d]
+    similar = [r for r in rows if abs(r["rec_today"] - rec_today) <= 10]
+    scope = "similar"
+    if len(similar) < 15:
+        similar, scope = rows, "all"
+    if not similar:
+        return None
+    hit = sorted(r["strain"] for r in similar if r["rec_tomorrow"] >= target)
+
+    def q(xs, f):
+        return round(xs[min(len(xs) - 1, int(f * len(xs)))], 1) if xs else None
+
+    bands = []
+    for lo, hi in [(0, 10), (10, 14), (14, 22)]:
+        sel = [r for r in similar if lo <= r["strain"] < hi]
+        bands.append({"strain": f"{lo}-{hi if hi < 22 else 21}", "days": len(sel),
+                      "reached": sum(r["rec_tomorrow"] >= target for r in sel)})
+    return {"scope": scope, "range": [round(rec_today - 10), round(rec_today + 10)], "days": len(similar),
+            "reached": len(hit), "strain_median": q(hit, 0.5), "strain_high": q(hit, 0.75), "bands": bands}
+
+
 def evidence(days: dict) -> list[dict]:
     """What really happened: next-morning recovery after each strain range, all my history."""
     rows = next_rows(days)
