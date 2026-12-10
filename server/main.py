@@ -343,15 +343,31 @@ class Profile(BaseModel):
     session_minutes: Optional[int] = None
 
 
+# My gym in Korea, read from the photos Nordin sent on 10 Dec 2026. Used when the equipment
+# field is empty, and offered in Settings with "Use my gym from the photos".
+MY_GYM_FROM_PHOTOS = """Free weights: power rack with barbell and plates; several flat bench press stations \
+with barbells; dumbbell racks (wide range, light to heavy); small dumbbells and kettlebells; flat benches; \
+adjustable incline bench; decline/sit-up bench.
+Machines (selectorized, weight stack): seated chest press; pec deck / rear delt fly; lat pulldown; \
+seated cable row; cable column; biceps curl machine; leg extension; lying leg curl; hip abductor/adductor; \
+dip / knee raise station (assisted, with handles).
+Cardio: treadmills.
+Not seen in the photos: leg press, hack squat, Smith machine, rower, bike. Use barbell or dumbbell \
+squats, lunges, split squats, Romanian deadlifts and hip thrusts for legs."""
+
+
 def training_profile() -> dict:
     """What the coach needs to write a real gym program: my goal, the equipment in my gym,
     my experience and current lifts, injuries and the cardio I can do."""
-    return {**Profile().model_dump(), **(db.get_setting("training_profile") or {})}
+    prof = {**Profile().model_dump(), **(db.get_setting("training_profile") or {})}
+    if not prof["equipment"].strip():
+        prof["equipment"] = MY_GYM_FROM_PHOTOS
+    return prof
 
 
 @app.get("/api/profile")
 def get_profile():
-    return training_profile()
+    return {**training_profile(), "gym_from_photos": MY_GYM_FROM_PHOTOS}
 
 
 @app.put("/api/profile")

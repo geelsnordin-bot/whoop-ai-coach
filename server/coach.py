@@ -99,8 +99,10 @@ another season (with rugby); say so when that matters.
 - Gym days: give concrete exercises with sets and reps (and load as RPE or %1RM). \
 Cardio days: give distance, pace per km and a heart-rate cap.
 - "my_training_profile" is his goal, the equipment in his gym, his experience and current lifts, \
-injuries and the cardio he can do. Only plan exercises that his equipment allows; if the equipment \
-list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
+injuries and the cardio he can do. Only plan exercises that his equipment allows: name the exact \
+station or machine from the list (e.g. "power rack: back squat", "lat pulldown machine") and never \
+prescribe a machine that is not in it (if a leg press is not listed, use squats or lunges instead). If the \
+equipment list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
 current lifts when given, fit each gym session in "session_minutes", and work around his injuries. \
 Build the week as a program: balance push, pull, legs and core over the week and progress from \
 earlier plans instead of starting over each time.
