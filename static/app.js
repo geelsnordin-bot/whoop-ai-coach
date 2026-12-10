@@ -68,8 +68,21 @@ function showTab() {
 }
 
 // ---------- status ----------
+// The version of this script, from "?v=..." in its URL. If the server has a newer one (after a
+// deploy) and the page was left open, reload once so the new screens show up.
+const LOADED_VERSION = new URL(document.currentScript?.src || location.href).searchParams.get("v");
+
+function reloadIfNewVersion() {
+  const latest = state.status && state.status.asset_version;
+  if (!latest || !LOADED_VERSION || latest === LOADED_VERSION) return;
+  if (sessionStorage.getItem("reloaded-for") === latest) return;
+  sessionStorage.setItem("reloaded-for", latest);
+  location.reload();
+}
+
 async function loadStatus() {
   state.status = await api("/api/status");
+  reloadIfNewVersion();
   const b = $("#mode-badge");
   b.textContent = state.status.mode === "whoop" ? "● WHOOP live" : "Demo data";
   b.classList.toggle("live", state.status.mode === "whoop");
@@ -669,3 +682,6 @@ async function autoSync() {
 }
 
 loadStatus().then(showTab).then(autoSync).catch((e) => toast(e.message));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") api("/api/status").then((st) => { state.status = st; reloadIfNewVersion(); }).catch(() => {});
+});

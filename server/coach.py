@@ -236,7 +236,10 @@ FOOD_SYSTEM = """You turn a short description of what someone ate into food item
 estimated grams and macros (protein, carbs, fat in grams). Use normal nutrition values for \
 the food as sold in Korea when it matters (e.g. a convenience-store chicken breast pack is \
 about 100 g, a bowl of cooked rice (hetbahn) about 210 g, an egg about 50 g). When an amount \
-is not given, use one normal portion. Round to whole grams."""
+is not given, use one normal portion. Round to whole grams. Use USDA FoodData Central values. \
+When the cut or type matters and is not given (steak, beef, pork, fish, yogurt, milk), assume the \
+common lean version (e.g. steak = sirloin, about 30 g protein and 6 g fat per 100 g cooked) and \
+put that assumption in the name, e.g. 'Steak (assumed lean sirloin)'."""
 
 
 def parse_food(text: str) -> list[FoodItem]:
