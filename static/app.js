@@ -554,6 +554,7 @@ function renderModelCard(rm) {
       <tr><td><b>My model: tomorrow's recovery</b></td><td><b>±${m.typical_error}%</b></td></tr>
       <tr><td>Guess "same as today"</td><td>±${m.baselines.same_as_today}%</td></tr>
       ${m.baselines.my_30d_average != null ? `<tr><td>Guess "my 30-day average"</td><td>±${m.baselines.my_30d_average}%</td></tr>` : ""}
+      ${m.after_red_days ? `<tr><td>Day after a red day (${m.after_red_days.days}×): actual ${m.after_red_days.actual}%, model ${m.after_red_days.model}%</td><td>±${m.after_red_days.model_error}% <span class="muted">(same as today: ±${m.after_red_days.same_as_today_error}%)</span></td></tr>` : ""}
     </table>
     <p class="muted small">${esc(m.in_words)}</p>
     <p class="small"><b>What really happened</b> (all my history): recovery the next morning after</p>

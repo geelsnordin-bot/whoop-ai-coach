@@ -133,7 +133,13 @@ To plan a day the app tries strains 0–21, predicts tomorrow's signals (step 2)
 Both steps are ridge regressions in plain Python; the penalty is chosen by rolling
 cross-validation (always tested on later days). Trends → *My recovery model* shows the
 test error next to two simple guesses ("same as today", "my 30-day average") and what really
-happened after each strain range. SpO2 and skin temperature only exist from WHOOP 4.0 on;
+happened after each strain range.
+
+**One bad day does not carry over.** Recovery itself is never an input for tomorrow, only the
+signals. The "normal" is the 30-day *median*, so one night out does not shift it, and today's
+deviation can be capped (1, 1.5 or 2.5 SD, or no cap) before it predicts tomorrow; the cap is
+picked by the same cross-validation. The card also shows the day after every red day (< 34%):
+what really happened, what the model expected, and the "same as today" guess. SpO2 and skin temperature only exist from WHOOP 4.0 on;
 before that they count as "normal".
 
 ### Science behind the coach

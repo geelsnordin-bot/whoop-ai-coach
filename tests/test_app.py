@@ -456,7 +456,7 @@ def test_cut_off_answer_gives_a_readable_error(monkeypatch):
     assert coach.make_plan({}, "English", "offseason") == ("ok", "claude-opus-5-5")
 
 
-def _synthetic_whoop(n=600, seed=1):
+def _synthetic_whoop(n=600, seed=1, nights_out=0.0):
     """A known world: WHOOP scores recovery from the five signals vs normal; the signals
     tomorrow depend on today's signals and today's strain. SpO2/skin temp only in the 2nd half
     (like getting a WHOOP 4.0)."""
@@ -468,6 +468,9 @@ def _synthetic_whoop(n=600, seed=1):
     hist = []
     for i in range(n):
         strain = rnd.uniform(4, 19)
+        out = rnd.random() < nights_out  # a night out: awful numbers for one day, then back to normal
+        shock = (-35, 9, 1.2, -0.5, 0.5) if out else (0, 0, 0, 0, 0)
+        hrv, rhr, resp, spo2, skin = (v + s for v, s in zip((hrv, rhr, resp, spo2, skin), shock))
         hist.append((hrv, rhr, resp, spo2, skin))
         # like WHOOP: each signal compared with my own normal (30 days before)
         prev = hist[-31:-1] or hist[-1:]
@@ -479,6 +482,7 @@ def _synthetic_whoop(n=600, seed=1):
             "hrv": round(hrv, 1), "rhr": round(rhr, 1), "respiratory_rate": round(resp, 2),
             "spo2": round(spo2, 1) if i >= n // 2 else None, "skin_temp": round(skin, 2) if i >= n // 2 else None,
             "sleep_hours": 7.5}
+        hrv, rhr, resp, spo2, skin = (v - s for v, s in zip((hrv, rhr, resp, spo2, skin), shock))
         hrv = 60 + 0.5 * (hrv - 60) - 0.9 * (strain - 11) + rnd.gauss(0, 4)
         rhr = 52 + 0.5 * (rhr - 52) + 0.3 * (strain - 11) + rnd.gauss(0, 1)
         resp = 15 + 0.5 * (resp - 15) + 0.03 * (strain - 11) + rnd.gauss(0, 0.2)
@@ -510,6 +514,19 @@ def test_recovery_model_on_five_signals_is_tested_and_gradual():
         prev = ms
     assert model.fit({k: days[k] for k in list(days)[:25]}) is None         # too little data
     assert "_fits" not in model.public(m)
+
+
+def test_a_red_day_bounces_back_and_does_not_drag_tomorrow_down():
+    """Like Nordin: 1% recovery after a night out, 88% the day after."""
+    from server import model
+    days = _synthetic_whoop(nights_out=0.05, seed=3)
+    m = model.fit(days)
+    red = m["after_red_days"]
+    assert red["days"] >= 10 and red["actual"] > 50
+    assert red["model"] > 45                                   # expects the bounce back
+    assert red["model_error"] < red["same_as_today_error"] / 2
+    assert m["typical_error"] < m["baselines"]["same_as_today"]
+    assert "red days" in m["in_words"]
 
 
 def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
