@@ -199,7 +199,7 @@ def test_routine_for_sleep_and_meals(client):
     assert client.put("/api/settings", json={"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}).status_code == 200
     assert client.put("/api/settings", json={"weight_kg": 5}).status_code == 400
     r = client.get("/api/status").json()["routine"]
-    assert r == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
+    assert {k: r[k] for k in ("wake_time", "training_time", "weight_kg")} == {"wake_time": "06:30", "training_time": "17:00", "weight_kg": 92}
     assert client.get("/api/coach/context/2026-11-24").json()["my_routine"]["wake_time"] == "06:30"
     from server import coach
     prompt = coach.system_prompt("offseason")
@@ -282,3 +282,35 @@ def test_strain_summary_counts_hard_days(client):
     s = client.get("/api/strain-summary").json()
     assert s["days_with_strain"] > 100
     assert s["at_least"]["15"] >= s["at_least"]["16"] >= s["at_least"]["17"] > 0
+
+
+def test_meals_follow_where_i_live(client):
+    # Until I choose, the food region follows the time zone: Seoul -> Korea.
+    client.put("/api/settings", json={"timezone": "Asia/Seoul"})
+    assert client.get("/api/status").json()["routine"]["food_region"] == "Korea"
+    client.put("/api/settings", json={"timezone": "Europe/Amsterdam"})
+    assert client.get("/api/status").json()["routine"]["food_region"] == "Netherlands"
+    assert client.put("/api/settings", json={"food_region": "Mars"}).status_code == 400
+    client.put("/api/settings", json={"food_region": "Korea", "food_notes": "no fish"})
+    ctx = client.get("/api/coach/context/2026-11-24").json()["my_routine"]
+    assert ctx["food_region"] == "Korea" and ctx["food_notes"] == "no fish"
+    from server import coach
+    prompt = coach.system_prompt("offseason")
+    assert "NOT want Korean dishes" in prompt and "Coupang" in prompt
+
+
+def test_macro_targets_from_weight_and_day_type(client, monkeypatch):
+    from server import coach, main, nutrition
+    assert client.get("/api/status").json()["macro_targets"] == {}
+    client.put("/api/settings", json={"weight_kg": 90})
+    t = client.get("/api/status").json()["macro_targets"]
+    assert t["gym"] == {"protein_g": 180, "carbs_g": 405, "fat_g": 81, "kcal": 3070}
+    assert t["rest"]["carbs_g"] < t["gym"]["carbs_g"] < t["gym+cardio"]["carbs_g"]
+    assert client.get("/api/coach/context/2026-11-24").json()["my_macro_targets"]["rest"]["protein_g"] == 180
+    # Every saved plan day gets the exact targets for its type, computed by the app.
+    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], shopping_list=["Eggs 30 (Coupang)"],
+                           plan=[coach.PlanDay(date="2026-11-25", weekday="Wed", type="rest", title="Rest", details="d",
+                                               bedtime="22:30", wake_time="07:00")])
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
+    p = client.post("/api/coach", json={"date": "2026-11-24"}).json()
+    assert p["plan"][0]["macros"] == nutrition.targets(90, "rest") and p["shopping_list"] == ["Eggs 30 (Coupang)"]

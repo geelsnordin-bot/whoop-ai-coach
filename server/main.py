@@ -28,7 +28,7 @@ def _load_env(path: Path) -> None:
 
 _load_env(APP_DIR / ".env")
 
-from . import analysis, coach, db, demo_data, whoop  # noqa: E402
+from . import analysis, coach, db, demo_data, nutrition, whoop  # noqa: E402
 
 from contextlib import asynccontextmanager  # noqa: E402
 
@@ -119,6 +119,8 @@ def status():
         "season": db.get_season(),
         "timezone": timezone(),
         "timezones": TIMEZONES,
+        "food_regions": FOOD_REGIONS,
+        "macro_targets": nutrition.table(routine()["weight_kg"]),
         "routine": routine(),
         "sync_due": sync_due(),
     }
@@ -138,12 +140,19 @@ def sync_due(hours: float = 2) -> bool:
     return age.total_seconds() > hours * 3600
 
 
-DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None}
+DEFAULT_ROUTINE = {"wake_time": "07:00", "training_time": "18:00", "weight_kg": None,
+                   "food_region": None, "food_notes": ""}
+FOOD_REGIONS = ["Korea", "Netherlands", "Anywhere"]
 
 
 def routine() -> dict:
-    """My usual day, so the coach can set bed and meal times."""
-    return {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    """My usual day, so the coach can set bed and meal times, and where I eat.
+    Food region follows the time zone until I pick one (Asia/Seoul -> Korea)."""
+    r = {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    if not r["food_region"]:
+        tz = timezone()
+        r["food_region"] = "Korea" if tz == "Asia/Seoul" else "Netherlands" if tz == "Europe/Amsterdam" else "Anywhere"
+    return r
 
 
 class Settings(BaseModel):
@@ -153,6 +162,8 @@ class Settings(BaseModel):
     wake_time: Optional[str] = None
     training_time: Optional[str] = None
     weight_kg: Optional[float] = None
+    food_region: Optional[str] = None
+    food_notes: Optional[str] = None
 
 
 def _check_time(t: str) -> str:
@@ -179,7 +190,13 @@ def put_settings(s: Settings):
         except (ZoneInfoNotFoundError, ValueError):
             raise HTTPException(400, "unknown timezone")
         db.set_setting("timezone", s.timezone)
-    r = routine()
+    r = {**DEFAULT_ROUTINE, **(db.get_setting("routine") or {})}
+    if s.food_region is not None:
+        if s.food_region not in FOOD_REGIONS:
+            raise HTTPException(400, f"food region must be one of {FOOD_REGIONS}")
+        r["food_region"] = s.food_region
+    if s.food_notes is not None:
+        r["food_notes"] = s.food_notes.strip()[:300]
     if s.wake_time is not None:
         r["wake_time"] = _check_time(s.wake_time)
     if s.training_time is not None:
@@ -188,7 +205,7 @@ def put_settings(s: Settings):
         if not 30 <= s.weight_kg <= 200:
             raise HTTPException(400, "weight must be between 30 and 200 kg")
         r["weight_kg"] = round(s.weight_kg, 1)
-    if r != routine():
+    if r != (db.get_setting("routine") or {}):
         db.set_setting("routine", r)
     return {"ok": True}
 
@@ -364,16 +381,24 @@ def make_plan(req: CoachRequest):
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
+    context["my_macro_targets"] = nutrition.table(context["my_routine"]["weight_kg"])
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
-                        (req.date, now_local(), model,
-                         plan.model_dump_json()))
+                        (req.date, now_local(), model, json.dumps(_with_macros(plan.model_dump()))))
         pid = cur.fetchone()["id"]
     return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
+
+
+def _with_macros(plan: dict) -> dict:
+    """Put the exact macro targets on each plan day (computed here, not by Claude)."""
+    weight = routine()["weight_kg"]
+    for day in plan["plan"]:
+        day["macros"] = nutrition.targets(weight, day["type"])
+    return plan
 
 
 @app.get("/api/coach/context/{date}")
@@ -381,7 +406,8 @@ def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
-            "my_training_profile": training_profile()}
+            "my_training_profile": training_profile(),
+            "my_macro_targets": nutrition.table(routine()["weight_kg"])}
 
 
 @app.get("/api/plans")

@@ -208,6 +208,8 @@ function planHtml(plan) {
       let extra = "";
       if (p.bedtime || p.wake_time)
         extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
+      if (p.macros)
+        extra += `<div class="sleep-line">🍽 ${p.macros.protein_g} g protein · ${p.macros.carbs_g} g carbs · ${p.macros.fat_g} g fat · ~${p.macros.kcal} kcal</div>`;
       if (p.meals && p.meals.length)
         extra += `<details class="meals"><summary>🍽 Meals (${p.meals.length})</summary><ul>${p.meals
           .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}</li>`).join("")}</ul></details>`;
@@ -217,9 +219,11 @@ function planHtml(plan) {
     .join("");
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
+  const shop = plan.shopping_list && plan.shopping_list.length
+    ? `<details class="meals"><summary>🛒 Shopping list (${plan.shopping_list.length})</summary><ul>${plan.shopping_list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
-    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${gaps}
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${shop}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 
@@ -456,7 +460,23 @@ async function loadSettings() {
   };
   $("#wake").onchange = (e) => e.target.value && saveRoutine({ wake_time: e.target.value }, "Wake-up time saved");
   $("#train").onchange = (e) => e.target.value && saveRoutine({ training_time: e.target.value }, "Training time saved");
-  $("#weight").onchange = (e) => e.target.value && saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
+  $("#weight").onchange = async (e) => {
+    if (!e.target.value) return;
+    await saveRoutine({ weight_kg: +e.target.value }, "Weight saved");
+    loadSettings();
+  };
+  $("#food-region").innerHTML = s.food_regions
+    .map((f) => `<option ${f === r.food_region ? "selected" : ""}>${esc(f)}</option>`).join("");
+  $("#food-region").onchange = (e) => saveRoutine({ food_region: e.target.value }, "Meals based on food in " + e.target.value);
+  $("#food-notes").value = r.food_notes || "";
+  const mt = s.macro_targets;
+  $("#macro-table").innerHTML = Object.keys(mt).length
+    ? `<table><tr><th>Day</th><th>Protein</th><th>Carbs</th><th>Fat</th><th>kcal</th></tr>${Object.entries(mt)
+        .filter(([t]) => s.season !== "offseason" || !["rugby", "match"].includes(t))
+        .map(([t, m]) => `<tr><td class="${typeClass(t)}">${esc(typeLabel(t))}</td><td>${m.protein_g} g</td><td>${m.carbs_g} g</td><td>${m.fat_g} g</td><td>${m.kcal}</td></tr>`).join("")}</table>
+      <p class="muted small">Per day, from your weight: protein ~2 g/kg, fat ~1 g/kg, carbs higher on harder days. General guidance, not a dietitian.</p>`
+    : `<p class="muted small">Fill in your weight to see how much protein, carbs and fat to eat per day.</p>`;
+  $("#food-notes").onchange = (e) => saveRoutine({ food_notes: e.target.value }, "Food notes saved");
 
   const prof = await api("/api/profile");
   const pf = ["goal", "equipment", "experience", "injuries", "cardio"];

@@ -50,6 +50,9 @@ class CoachPlan(BaseModel):
     target_check: str = Field(
         "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
         "does to reach it, based on my own past days. Empty string if there are no targets.")
+    shopping_list: list[str] = Field(
+        default_factory=list, description="Budget groceries for this week's meals, each with amount and "
+        "where to buy it, e.g. 'Eggs, 30 pack (Coupang or E-mart)'")
     data_gaps: list[str] = Field(description="Data that is missing or uncertain. Empty if none.")
 
 
@@ -115,8 +118,20 @@ earlier before recovery targets and hard sessions, and keep the times regular (w
 - Meals: give each day 3-5 meals or snacks with clock times, timed around his training time in \
 "my_routine" (a meal 2-3 hours before, protein and carbs within 1-2 hours after). More carbohydrates \
 on hard days, less on rest days, protein spread over the day (about 1.6-2.2 g per kg if his weight is \
-given, then quote grams). Simple, normal food he can buy anywhere. No supplements except protein \
-powder or creatine as an option. You are not a dietitian: keep it general.
+given, then quote grams). No supplements except protein powder or creatine as an option. \
+You are not a dietitian: keep it general. Respect "food_notes" in "my_routine" (dislikes, budget, \
+cooking or not).
+- Macros: "my_macro_targets" gives grams of protein, carbs and fat (and kcal) per type of day, \
+worked out from his weight. Make each day's meals add up to roughly the target for that day's type \
+(within about 10%). If it is empty, his weight is missing: say so in data_gaps.
+- Food must fit where he lives ("food_region" in "my_routine"):
+  - Korea: he does NOT want Korean dishes. Plan simple meals he makes himself from cheap, \
+high-value groceries that are easy to buy in Korea: Coupang, E-mart or Homeplus and convenience \
+stores (GS25, CU, 7-Eleven) for on the go. Think rice, oats, eggs, chicken breast (also frozen or \
+ready-to-eat packs), canned tuna, pork loin, tofu, milk, Greek yogurt, bananas, sweet potatoes, \
+frozen vegetables, peanut butter, protein powder. Prefer what gives the most protein per won.
+  - Netherlands: normal Dutch supermarket food (e.g. Albert Heijn), budget-friendly.
+  - Anywhere: simple, cheap food he can buy anywhere.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
 - Keep the text short and direct, like a coach talking to an athlete."""
 
