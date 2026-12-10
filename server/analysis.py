@@ -28,7 +28,8 @@ def _r(x, n=1):
     return None if x is None else round(x, n)
 
 
-ROUNDING = {"recovery": 0, "strain": 1, "hrv": 1, "rhr": 0, "sleep_hours": 2, "sleep_performance": 0}
+ROUNDING = {"recovery": 0, "strain": 1, "hrv": 1, "rhr": 0, "sleep_hours": 2, "sleep_performance": 0,
+            "respiratory_rate": 1, "spo2": 1, "skin_temp": 2}
 
 
 def _rounded(row: dict) -> dict:

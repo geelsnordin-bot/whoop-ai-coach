@@ -120,18 +120,21 @@ the model declines a request for a safety reason, the API retries it on a fallba
 
 ### My recovery model
 
-`server/model.py` fits a small linear model on **all** my WHOOP history (every pair of
-consecutive days, plain Python least squares, no AI):
+`server/model.py` is built on the five body signals WHOOP measures each night and uses for
+the recovery score: **HRV, resting heart rate, respiratory rate, SpO2 and skin temperature**,
+each compared with my own 30-day normal. Two steps, both fitted on **all** my history:
 
-```
-recovery tomorrow = a + b × recovery today + c × strain today + d × hours of sleep tonight
-```
+1. *Signals → recovery*: `recovery = a + w1·HRV + w2·RHR + w3·resp + w4·SpO2 + w5·skin temp` (vs normal).
+2. *Today → tomorrow*: for each signal, `tomorrow = c + p·today + q·strain today + r·avg strain 7 days`.
 
-The typical error is measured on the newest 20% of days after fitting on the older 80%.
-Claude chooses the training (target strain) and bedtimes; the app then chains the model
-day by day to fill in each plan day's **expected recovery**, and shows the formula under the
-plan. The model is also in the coach context, so Claude can pick strains and bedtimes that
-reach my recovery targets.
+To plan a day the app tries strains 0–21, predicts tomorrow's signals (step 2), scores them
+(step 1), and takes the highest strain that still reaches the recovery I want tomorrow.
+
+Both steps are ridge regressions in plain Python; the penalty is chosen by rolling
+cross-validation (always tested on later days). Trends → *My recovery model* shows the
+test error next to two simple guesses ("same as today", "my 30-day average") and what really
+happened after each strain range. SpO2 and skin temperature only exist from WHOOP 4.0 on;
+before that they count as "normal".
 
 ### Science behind the coach
 

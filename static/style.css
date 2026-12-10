@@ -252,3 +252,6 @@ th { font-size: 13px; }
 .limit-line b { color: #16ec06; }
 #model-card table { width: 100%; border-collapse: collapse; margin-top: 6px; }
 #model-card th, #model-card td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #222; }
+.strain-row { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.chip-s { font-size: 12px; padding: 2px 7px; border-radius: 10px; background: #1b1b1b; border: 1px solid #2a2a2a; }
+.chip-s.ok { border-color: #16ec06; color: #16ec06; }

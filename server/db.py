@@ -26,7 +26,10 @@ CREATE TABLE IF NOT EXISTS days (
     strain {REAL},                  -- day strain 0-21
     sleep_hours {REAL},             -- hours actually asleep
     sleep_performance {REAL},       -- %
-    source TEXT NOT NULL DEFAULT 'demo'
+    source TEXT NOT NULL DEFAULT 'demo',
+    respiratory_rate {REAL},        -- breaths per minute during sleep
+    spo2 {REAL},                    -- blood oxygen %, WHOOP 4.0+
+    skin_temp {REAL}                -- skin temperature °C, WHOOP 4.0+
 );
 CREATE TABLE IF NOT EXISTS workouts (
     id TEXT PRIMARY KEY,
@@ -154,6 +157,9 @@ def session():
         conn.close()
 
 
+NEW_DAY_COLUMNS = ("respiratory_rate", "spo2", "skin_temp")
+
+
 def init_db() -> None:
     if is_postgres():
         schema = SCHEMA.format(REAL="DOUBLE PRECISION", SERIAL="SERIAL PRIMARY KEY")
@@ -161,6 +167,15 @@ def init_db() -> None:
         schema = SCHEMA.format(REAL="REAL", SERIAL="INTEGER PRIMARY KEY AUTOINCREMENT")
     with session() as c:
         c.executescript(schema)
+        # columns added later (Dec 2026): the five recovery signals
+        if is_postgres():
+            for col in NEW_DAY_COLUMNS:
+                c.execute(f"ALTER TABLE days ADD COLUMN IF NOT EXISTS {col} DOUBLE PRECISION")
+        else:
+            have = {r["name"] for r in c.execute("PRAGMA table_info(days)").fetchall()}
+            for col in NEW_DAY_COLUMNS:
+                if col not in have:
+                    c.execute(f"ALTER TABLE days ADD COLUMN {col} REAL")
         if c.execute("SELECT COUNT(*) AS n FROM schedule").fetchone()["n"] == 0:
             c.executemany("INSERT INTO schedule VALUES (?, ?)", DEFAULT_SCHEDULE.items())
 

@@ -440,23 +440,42 @@ def plan_job(job: str):
     return state
 
 
-def today_limit(data: "analysis.Data", day: str, target: int | None, bedtime: str | None,
-                wake_time: str | None, m: dict | None) -> dict | None:
-    """How hard I can train on `day` to wake up tomorrow with my target recovery, from my
-    recovery model and the sleep I plan tonight."""
-    if not m or target is None:
-        return None
+_model_cache: dict = {}
+
+
+def recovery_model(data: "analysis.Data") -> dict | None:
+    """My recovery model, refitted only when my data changed."""
+    key = (len(data.days), max(data.days, default=None),
+           sum((r.get("recovery") or 0) + (r.get("strain") or 0) for r in data.days.values()))
+    if _model_cache.get("key") != key:
+        _model_cache.update(key=key, model=model.fit(data.days))
+    return _model_cache["model"]
+
+
+def _today_state(data: "analysis.Data", m: dict, day: str) -> tuple[list | None, int | None, str | None]:
+    """My five signals (vs normal) and recovery on `day`: measured, or predicted from the day before."""
+    devs = model.deviations(data.days, day)
     rec = (data.days.get(day) or {}).get("recovery")
-    if rec is None:  # the day has no recovery yet: predict it from the day before
-        before = data.days.get(data.shift(day, -1)) or {}
-        if before.get("recovery") is None or before.get("strain") is None:
-            return None
-        rec = model.predict(m, before["recovery"], before["strain"], m["usual_sleep_hours"])
-    in_bed = model.hours_in_bed(bedtime, wake_time)
-    sleep = round(in_bed * model.ASLEEP_SHARE, 1) if in_bed else m["usual_sleep_hours"]
-    return {"day": day, "recovery_today": round(rec), "target_tomorrow": target,
-            "bedtime": bedtime, "wake_time": wake_time, "planned_sleep_hours": sleep,
-            "max_strain": model.max_strain(m, target, rec, sleep), "typical_error": m["typical_error"]}
+    if devs is not None and rec is not None:
+        return devs, round(rec), "measured"
+    before = data.shift(day, -1)
+    strain = (data.days.get(before) or {}).get("strain")
+    p = model.predict_next(m, data.days, before, strain) if strain is not None else None
+    if not p:
+        return None, None, None
+    return [p["signals_vs_normal"][k] for k in model.SIGNALS], p["recovery"], "predicted"
+
+
+def today_limit(data: "analysis.Data", day: str, target: int | None, m: dict | None) -> dict | None:
+    """How hard I can train on `day` to wake up tomorrow with my target recovery."""
+    if not m:
+        return None
+    devs, rec, source = _today_state(data, m, day)
+    if devs is None:
+        return None
+    opts = model.options(m, data.days, day, target, today=devs)
+    return {"day": day, "recovery_today": rec, "recovery_today_source": source, "target_tomorrow": target,
+            "max_strain": opts["max_strain"], "strain_table": opts["table"], "typical_error": m["typical_error"]}
 
 
 def _check_clock(t: str | None, what: str):
@@ -480,28 +499,26 @@ def _build_plan(req: CoachRequest) -> dict:
         data.targets[tomorrow] = req.target_tomorrow
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
-    recovery_model = model.fit(data.days)
-    context["my_recovery_model"] = recovery_model
+    rm = recovery_model(data)
+    context["my_recovery_model"] = model.public(rm)
     tomorrow = data.shift(plan_day, 1)
     target = req.target_tomorrow if req.target_tomorrow is not None else data.targets.get(tomorrow)
-    limit = today_limit(data, plan_day, target, req.bedtime, req.wake_time, recovery_model)
+    limit = today_limit(data, plan_day, target, rm)
     context["today_limit"] = limit
+    context["my_sleep_plan"] = {"bedtime": req.bedtime, "wake_time": req.wake_time}
     try:
         plan, used_model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     # The expected recovery per day comes from my own recovery model, not from Claude.
-    plan_json = model.fill_plan(_with_macros(plan.model_dump()), recovery_model, data.days,
-                               context["my_recovery_targets"])
+    plan_json = model.fill_plan(_with_macros(plan.model_dump()), rm, data.days, context["my_recovery_targets"])
     plan_json["plan"] = plan_json["plan"][:1]  # one day
     plan_json["today_limit"] = limit
-    if recovery_model and plan_json["plan"]:
-        d0 = plan_json["plan"][0]
-        rec0, strain0 = d0.get("expected_recovery"), d0.get("target_strain")
-        sleep = limit["planned_sleep_hours"] if limit else recovery_model["usual_sleep_hours"]
-        if rec0 is not None and strain0 is not None:
-            plan_json["tomorrow"] = {"date": tomorrow, "target": target,
-                                     "expected_recovery": model.predict(recovery_model, rec0, strain0, sleep)}
+    if rm and plan_json["plan"] and plan_json["plan"][0].get("target_strain") is not None:
+        devs, _, _ = _today_state(data, rm, plan_day)
+        p = model.predict_next(rm, data.days, plan_day, plan_json["plan"][0]["target_strain"], today=devs) if devs else None
+        if p:
+            plan_json["tomorrow"] = {"date": tomorrow, "target": target, "expected_recovery": p["recovery"]}
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
                         (req.date, now_local(), used_model, json.dumps(plan_json)))
@@ -659,22 +676,18 @@ def suggest_food(date: str):
 
 
 @app.get("/api/recovery-model/{date}")
-def recovery_model_for(date: str):
-    """My recovery model, the evidence behind it, and what the coach card needs to show the
-    max strain live while I type my target and sleep."""
+def recovery_model_for(date: str, target: Optional[int] = None):
+    """My recovery model, how well it does on my history, and how hard I can train today
+    for a target recovery tomorrow (the coach card asks this live while I type)."""
     _check_date(date)
     data = analysis.Data()
-    m = model.fit(data.days)
+    m = recovery_model(data)
     plan_day = data.coach_context(date, start_today=date == today())["plan_starts"]
     tomorrow = data.shift(plan_day, 1)
-    rec = (data.days.get(plan_day) or {}).get("recovery")
-    if rec is None and m:
-        before = data.days.get(data.shift(plan_day, -1)) or {}
-        if before.get("recovery") is not None and before.get("strain") is not None:
-            rec = model.predict(m, before["recovery"], before["strain"], m["usual_sleep_hours"])
-    return {"model": m, "evidence": model.evidence(data.days), "plan_day": plan_day, "tomorrow": tomorrow,
-            "recovery_today": None if rec is None else round(rec), "target_tomorrow": data.targets.get(tomorrow),
-            "asleep_share": model.ASLEEP_SHARE}
+    if target is None:
+        target = data.targets.get(tomorrow)
+    return {"model": model.public(m), "evidence": model.evidence(data.days), "plan_day": plan_day,
+            "tomorrow": tomorrow, "target_tomorrow": target, "limit": today_limit(data, plan_day, target, m)}
 
 
 @app.get("/api/coach/context/{date}")
@@ -683,7 +696,7 @@ def coach_context(date: str):
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
             "my_training_profile": training_profile(),
-            "my_recovery_model": model.fit(analysis.Data().days)}
+            "my_recovery_model": model.public(recovery_model(analysis.Data()))}
 
 
 @app.get("/api/plans")

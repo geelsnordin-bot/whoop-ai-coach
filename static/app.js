@@ -239,14 +239,12 @@ function planHtml(plan) {
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
   const rm = plan.recovery_model;
-  const modelNote = rm
-    ? `<p class="muted small">📈 Expected recovery = my own model: recovery tomorrow = ${rm.a} + ${rm.b} × recovery today ${rm.c >= 0 ? "+" : "−"} ${Math.abs(rm.c)} × strain ${rm.d >= 0 ? "+" : "−"} ${Math.abs(rm.d)} × hours of sleep. ${esc(rm.in_words)}</p>`
-    : (plan.recovery_model === null ? `<p class="muted small">📈 Not enough days yet for my recovery model (needs 30 day pairs).</p>` : "");
+  const modelNote = rm && rm.in_words ? `<p class="muted small">📈 ${esc(rm.in_words)}</p>` : "";
   const sci = plan.principles && plan.principles.length
     ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   const lim = plan.today_limit, tm = plan.tomorrow;
-  const limitHtml = lim && lim.max_strain != null
-    ? `<p class="insight">⚡ To wake up with ${lim.target_tomorrow}% tomorrow after ~${lim.planned_sleep_hours} h sleep: max strain ${lim.max_strain} today${
+  const limitHtml = lim && lim.target_tomorrow != null
+    ? `<p class="insight">⚡ To wake up with ${lim.target_tomorrow}% tomorrow: max strain ${lim.max_strain ?? "–"} today${
         tm && tm.expected_recovery != null ? `. This plan → expected ${tm.expected_recovery}% tomorrow ${tm.target != null && tm.expected_recovery >= tm.target ? "✅" : ""}` : ""}</p>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
@@ -275,56 +273,53 @@ function wireFeedback(root, plan) {
 }
 
 // ---------- how hard can I train today? (my recovery model, live) ----------
-function maxStrain(m, target, rec, sleep) {
-  if (!m || m.c >= 0) return null;
-  const s = (target - m.a - m.b * rec - m.d * sleep) / m.c;
-  return Math.round(Math.max(0, Math.min(21, s)) * 10) / 10;
-}
-
-function hoursInBed(bed, wake) {
-  if (!bed || !wake) return null;
-  const [bh, bm] = bed.split(":").map(Number), [wh, wm] = wake.split(":").map(Number);
-  let h = (wh * 60 + wm - bh * 60 - bm) / 60;
-  if (h <= 0) h += 24;
-  return h;
-}
-
 function minusHours(t, h) {
   const [hh, mm] = t.split(":").map(Number);
-  let m = ((hh * 60 + mm - h * 60) % 1440 + 1440) % 1440;
+  const m = ((hh * 60 + mm - h * 60) % 1440 + 1440) % 1440;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
 async function loadLimit() {
-  const rm = await api("/api/recovery-model/" + state.date).catch(() => null);
-  state.rm = rm;
-  if (!rm) return;
   const saved = JSON.parse(localStorage.getItem("sleep-plan") || "{}");
   const wake = saved.wake || (state.status.routine && state.status.routine.wake_time) || "07:30";
   $("#c-wake").value = wake;
   $("#c-bed").value = saved.bed || minusHours(wake, 8.5);
-  $("#c-target").value = rm.target_tomorrow ?? "";
-  ["#c-target", "#c-bed", "#c-wake"].forEach((id) => ($(id).oninput = showLimit));
-  showLimit();
+  const rm = await api("/api/recovery-model/" + state.date).catch(() => null);
+  $("#c-target").value = rm && rm.target_tomorrow != null ? rm.target_tomorrow : "";
+  showLimit(rm);
+  let timer;
+  $("#c-target").oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const t = $("#c-target").value.trim();
+      showLimit(await api(`/api/recovery-model/${state.date}${t ? "?target=" + Math.round(+t) : ""}`).catch(() => null));
+    }, 300);
+  };
+  const saveSleep = () => localStorage.setItem("sleep-plan", JSON.stringify({ bed: $("#c-bed").value, wake: $("#c-wake").value }));
+  $("#c-bed").onchange = saveSleep;
+  $("#c-wake").onchange = saveSleep;
 }
 
-function showLimit() {
-  const rm = state.rm, el = $("#c-limit");
+function showLimit(rm) {
+  const el = $("#c-limit");
   if (!rm || !rm.model) {
-    el.innerHTML = `<span class="muted">Not enough days yet for my recovery model (needs 30 day pairs).</span>`;
+    el.innerHTML = `<span class="muted">Not enough days yet for my recovery model.</span>`;
     return;
   }
-  localStorage.setItem("sleep-plan", JSON.stringify({ bed: $("#c-bed").value, wake: $("#c-wake").value }));
-  const target = +$("#c-target").value;
-  const inBed = hoursInBed($("#c-bed").value, $("#c-wake").value);
-  const sleep = inBed ? Math.round(inBed * rm.asleep_share * 10) / 10 : rm.model.usual_sleep_hours;
-  if (!target || rm.recovery_today == null) {
-    el.innerHTML = `<span class="muted">Fill in the recovery you want tomorrow to see how hard you can train today.</span>`;
+  const lim = rm.limit;
+  if (!lim) {
+    el.innerHTML = `<span class="muted">No HRV / resting HR for this day yet: sync first.</span>`;
     return;
   }
-  const max = maxStrain(rm.model, target, rm.recovery_today, sleep);
-  const kind = max < 6 ? "rest or mobility" : max < 10 ? "easy cardio or light gym" : max < 14 ? "a normal gym session" : max < 17 ? "a hard session" : "a very hard day";
-  el.innerHTML = `⚡ Recovery today ${rm.recovery_today}% · ~${sleep} h sleep → <b>train up to strain ${max}</b> (${kind}) to wake up with ${target}% <span class="muted">(my model, ±${rm.model.typical_error}%)</span>`;
+  const row = lim.strain_table.filter((r) => r.expected != null)
+    .map((r) => `<span class="chip-s ${lim.target_tomorrow != null && r.expected >= lim.target_tomorrow ? "ok" : ""}">${r.strain} → ${r.expected}%</span>`).join("");
+  const head = lim.target_tomorrow == null
+    ? `Fill in the recovery you want tomorrow to see how hard you can train today.`
+    : lim.max_strain == null
+      ? `⚡ ${lim.target_tomorrow}% tomorrow is out of reach even with rest, according to my model.`
+      : `⚡ Recovery today ${lim.recovery_today}% → <b>train up to strain ${lim.max_strain}</b> to wake up with ${lim.target_tomorrow}%`;
+  el.innerHTML = `${head} <span class="muted">(my model, ±${rm.model.typical_error}%)</span>
+    <div class="strain-row"><span class="muted small">Strain today → recovery tomorrow:</span> ${row}</div>`;
 }
 
 async function askCoach() {
@@ -544,13 +539,26 @@ function css(v) {
 
 function renderModelCard(rm) {
   const m = rm && rm.model;
-  $("#model-card").innerHTML = `<h3>My recovery model</h3>` + (m
-    ? `<p class="small">recovery tomorrow = ${m.a} + ${m.b} × recovery today ${m.c >= 0 ? "+" : "−"} ${Math.abs(m.c)} × strain ${m.d >= 0 ? "+" : "−"} ${Math.abs(m.d)} × hours of sleep</p>
-       <p class="muted small">${esc(m.in_words)} Data ${esc(m.first_day)} to ${esc(m.last_day)}; days without the strap or sleep left out.</p>`
-    : `<p class="muted small">Not enough days yet (needs 30 day pairs).</p>`) +
-    `<p class="small"><b>What really happened</b> (all my history): recovery the next morning after</p>
-     <table class="small"><tr><th>Strain</th><th>Days</th><th>Next recovery</th><th>Change</th><th>Green next</th></tr>${rm.evidence
-       .map((e) => `<tr><td>${e.strain}</td><td>${e.days}</td><td>${e.avg_next_recovery ?? "–"}${e.avg_next_recovery != null ? "%" : ""}</td><td>${e.avg_change != null ? (e.avg_change > 0 ? "+" : "") + e.avg_change : "–"}</td><td>${e.share_green_next ?? "–"}${e.share_green_next != null ? "%" : ""}</td></tr>`).join("")}</table>`;
+  if (!m) {
+    $("#model-card").innerHTML = `<h3>My recovery model</h3><p class="muted small">Not enough days yet (needs 30 days with HRV and resting HR).</p>`;
+    return;
+  }
+  const sig = Object.keys(m.step1.weights);
+  const w = sig.map((k) => `<tr><td>${esc(m.labels[k])}</td><td>${m.signals_available[k] ? (m.step1.weights[k] > 0 ? "+" : "") + m.step1.weights[k] : "<span class='muted'>not measured</span>"}</td><td>${m.step2[k].strain > 0 ? "+" : ""}${m.step2[k].strain}</td></tr>`).join("");
+  $("#model-card").innerHTML = `<h3>My recovery model</h3>
+    <p class="small">Built on the five signals WHOOP uses: HRV, resting HR, respiratory rate, SpO2 and skin temperature, each compared with my own 30-day normal. Fitted on all my history (${esc(m.first_day)} to ${esc(m.last_day)}, ${m.pairs} days).</p>
+    <table class="small"><tr><th>Signal</th><th>Recovery per unit above normal</th><th>Change tomorrow per strain point</th></tr>${w}</table>
+    <p class="small"><b>How accurate?</b> Tested only on days after the ones it learned from:</p>
+    <table class="small">
+      <tr><td>Five signals → today's recovery</td><td>±${m.step1.typical_error}%</td></tr>
+      <tr><td><b>My model: tomorrow's recovery</b></td><td><b>±${m.typical_error}%</b></td></tr>
+      <tr><td>Guess "same as today"</td><td>±${m.baselines.same_as_today}%</td></tr>
+      ${m.baselines.my_30d_average != null ? `<tr><td>Guess "my 30-day average"</td><td>±${m.baselines.my_30d_average}%</td></tr>` : ""}
+    </table>
+    <p class="muted small">${esc(m.in_words)}</p>
+    <p class="small"><b>What really happened</b> (all my history): recovery the next morning after</p>
+    <table class="small"><tr><th>Strain</th><th>Days</th><th>Next recovery</th><th>Change</th><th>Green next</th></tr>${rm.evidence
+      .map((e) => `<tr><td>${e.strain}</td><td>${e.days}</td><td>${e.avg_next_recovery ?? "–"}${e.avg_next_recovery != null ? "%" : ""}</td><td>${e.avg_change != null ? (e.avg_change > 0 ? "+" : "") + e.avg_change : "–"}</td><td>${e.share_green_next ?? "–"}${e.share_green_next != null ? "%" : ""}</td></tr>`).join("")}</table>`;
 }
 
 async function loadTrends() {
