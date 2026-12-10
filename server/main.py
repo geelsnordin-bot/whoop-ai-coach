@@ -442,8 +442,6 @@ def _build_plan(date: str) -> dict:
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
-    context["my_macro_targets"] = nutrition.table(context["my_routine"]["weight_kg"])
-    context["food_at_home"] = nutrition.pantry_list(get_pantry())
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
@@ -609,9 +607,7 @@ def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
-            "my_training_profile": training_profile(),
-            "my_macro_targets": nutrition.table(routine()["weight_kg"]),
-            "food_at_home": nutrition.pantry_list(get_pantry())}
+            "my_training_profile": training_profile()}
 
 
 @app.get("/api/plans")

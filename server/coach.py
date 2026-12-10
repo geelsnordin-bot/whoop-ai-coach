@@ -23,15 +23,6 @@ class Run(BaseModel):
     kind: str = Field(description="e.g. 'easy run', 'intervals 6x400 m', 'bike'")
 
 
-class Meal(BaseModel):
-    time: str = Field(description="Clock time, e.g. '07:30'")
-    name: str = Field(description="e.g. 'Breakfast', 'Pre-workout snack', 'Dinner'")
-    what: str = Field(description="Concrete foods with amounts, e.g. '100 g oats, 300 ml milk, 1 banana'")
-    protein_g: Optional[float] = None
-    carbs_g: Optional[float] = None
-    fat_g: Optional[float] = None
-
-
 class PlanDay(BaseModel):
     date: str
     weekday: str
@@ -42,7 +33,10 @@ class PlanDay(BaseModel):
     details: str = Field(description="One or two sentences: how hard, what to watch for")
     bedtime: str = Field(description="When to go to bed the evening of this day, e.g. '22:45'")
     wake_time: str = Field(description="When to get up this day, e.g. '07:00'")
-    meals: list[Meal] = Field(default_factory=list, description="3-5 meals and snacks with times for this day")
+    target_strain: Optional[float] = Field(
+        None, description="WHOOP day strain (0-21) to aim for on this day, e.g. 14.5")
+    expected_recovery: Optional[int] = Field(
+        None, description="Recovery % he can expect the morning of this day if he follows the plan, from his own data")
 
 
 class CoachPlan(BaseModel):
@@ -53,9 +47,6 @@ class CoachPlan(BaseModel):
     target_check: str = Field(
         "", description="For each recovery target in my_recovery_targets: is it realistic, and what the plan "
         "does to reach it, based on my own past days. Empty string if there are no targets.")
-    shopping_list: list[str] = Field(
-        default_factory=list, description="Budget groceries for this week's meals, each with amount and "
-        "where to buy it, e.g. 'Eggs, 30 pack (Coupang or E-mart)'")
     principles: list[str] = Field(
         default_factory=list, description="2-4 training or recovery principles from the research guidelines "
         "that shaped this week's plan, each as 'what I did and why (source)', e.g. 'Gym before the run "
@@ -124,26 +115,12 @@ mentions pain that keeps coming back. You are not a doctor.
 - Sleep: give each day a bedtime and wake-up time. Start from "my_routine" (usual wake-up time) and \
 his real sleep hours; look in his own data for how much sleep came before his green days. Go to bed \
 earlier before recovery targets and hard sessions, and keep the times regular (within about 30 minutes).
-- Meals: give each day 3-5 meals or snacks with clock times, timed around his training time in \
-"my_routine" (a meal 2-3 hours before, protein and carbs within 1-2 hours after). More carbohydrates \
-on hard days, less on rest days, protein spread over the day (about 1.6-2.2 g per kg if his weight is \
-given, then quote grams). No supplements except protein powder or creatine as an option. \
-You are not a dietitian: keep it general. Respect "food_notes" in "my_routine" (dislikes, budget, \
-cooking or not).
-- Macros: "my_macro_targets" gives grams of protein, carbs and fat (and kcal) per type of day, \
-worked out from his weight. Make each day's meals add up to roughly the target for that day's type \
-(within about 10%). Give every meal concrete foods with grams and its own protein, carbs and fat. \
-If it is empty, his weight is missing: say so in data_gaps.
-- Food must fit where he lives ("food_region" in "my_routine"):
-  - Korea: he does NOT want Korean dishes. Plan simple meals he makes himself from cheap, \
-high-value groceries that are easy to buy in Korea: Coupang, E-mart or Homeplus and convenience \
-stores (GS25, CU, 7-Eleven) for on the go. Think rice, oats, eggs, chicken breast (also frozen or \
-ready-to-eat packs), canned tuna, pork loin, tofu, milk, Greek yogurt, bananas, sweet potatoes, \
-frozen vegetables, peanut butter, protein powder. Prefer what gives the most protein per won.
-  - "food_at_home" is what he already has at home (with grams when known). Use it first, \
-spread over the coming days, before adding anything new to the shopping list.
-  - Netherlands: normal Dutch supermarket food (e.g. Albert Heijn), budget-friendly.
-  - Anywhere: simple, cheap food he can buy anywhere.
+- Strain and recovery: give each day a "target_strain" (WHOOP day strain, 0-21) that fits the \
+session and his recovery, and an "expected_recovery" for that morning, based on his own similar days \
+and "after_my_hard_days" (how his recovery responded to strain before). Rest days get a low strain \
+(about 4-8). Make the strain on the days before a recovery target low enough to reach it.
+- This is a training plan only. Do NOT give meals, macros, a shopping list or food advice: he logs \
+his food separately in the app.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
 - Keep the text short and direct, like a coach talking to an athlete.
 
@@ -165,11 +142,7 @@ about 6 hours or more between hard legs and hard intervals, or put them on diffe
 that day instead of skipping everything; train hard on days with normal or high HRV \
 (Plews et al. 2013; Javaloyes et al. 2019).
 - Sleep: aim for 7-9 hours, regular times, more before hard days and after hard matches or sessions \
-(Walsh et al. 2021 sleep and the athlete consensus).
-- Protein: 1.6-2.2 g/kg a day, 20-40 g per meal every 3-4 hours, also after training and \
-some before sleep (Jager et al. 2017 ISSN; Kerksick et al. 2017 ISSN nutrient timing).
-- Carbohydrates: scale with load, about 3-5 g/kg on light days and 5-7 g/kg on hard days \
-(Thomas, Erdman & Burke 2016)."""
+(Walsh et al. 2021 sleep and the athlete consensus)."""
 
 
 def system_prompt(season: str = "rugby") -> str:
