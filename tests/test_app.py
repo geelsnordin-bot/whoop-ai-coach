@@ -336,3 +336,39 @@ def test_food_log_shows_what_is_left_today(client, monkeypatch):
         suggestions=[coach.FoodSuggestion(time="19:00", what="300 g rice + 150 g tuna", protein_g=45, carbs_g=84, fat_g=2)],
         note="ok"))
     assert client.post("/api/food/2026-11-24/suggest").json()["suggestions"][0]["time"] == "19:00"
+
+
+def test_food_at_home_reaches_the_coach(client):
+    assert client.get("/api/pantry").json() == {"items": {}, "other": ""}
+    body = {"items": {"Chicken breast (cooked / ready pack)": 800, "White fish (cooked, e.g. cod, pollock)": None},
+            "other": "kimchi"}
+    assert client.put("/api/pantry", json=body).status_code == 200
+    assert client.put("/api/pantry", json={"items": {"Pizza": 100}}).status_code == 400
+    home = client.get("/api/coach/context/2026-11-24").json()["food_at_home"]
+    assert {"food": "Chicken breast (cooked / ready pack)", "grams": 800} in home
+    assert {"food": "kimchi", "grams": None} in home
+
+
+def test_whoop_numbers_are_rounded(client):
+    from server import whoop
+    whoop._store({"2026-11-25": {"date": "2026-11-25", "recovery": 61.7, "strain": 14.512912, "hrv": 55.4321}}, [])
+    d = client.get("/api/day/2026-11-26").json()["day"]["yesterday"]
+    assert d["strain"] == 14.5
+
+
+def test_many_foods_and_my_own_product(client):
+    foods = client.get("/api/foods").json()
+    assert len(foods) >= 80 and any("Salmon" in f["name"] for f in foods)
+    r = client.post("/api/foods", json={"name": "CU spicy chicken breast", "protein": 23, "carbs": 3, "fat": 2, "piece_g": 100})
+    assert r.status_code == 200 and any(f["name"] == "CU spicy chicken breast" for f in r.json())
+    assert client.post("/api/foods", json={"name": "Bad", "protein": 80, "carbs": 30, "fat": 10}).status_code == 400
+    day = client.post("/api/food/2026-11-24", json={"food": "CU spicy chicken breast", "grams": 200}).json()
+    assert day["totals"]["protein"] == 46
+
+
+def test_coach_prompt_has_research_guidelines():
+    from server import coach
+    for season in ("rugby", "offseason"):
+        text = coach.system_prompt(season)
+        assert "Research guidelines" in text and "Schoenfeld" in text
+    assert "principles" in coach.CoachPlan.model_fields

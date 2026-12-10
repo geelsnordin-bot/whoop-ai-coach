@@ -219,6 +219,7 @@ def days(n: int = 30, end: Optional[str] = None):
     data = analysis.Data()
     out = []
     for r in db.rows("SELECT * FROM days WHERE date BETWEEN ? AND ? ORDER BY date", (start, end)):
+        r = analysis._rounded(r)
         r["type"] = data.day_type(r["date"])
         r["zone"] = analysis.zone(r["recovery"])
         out.append(r)
@@ -382,6 +383,7 @@ def make_plan(req: CoachRequest):
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
     context["my_macro_targets"] = nutrition.table(context["my_routine"]["weight_kg"])
+    context["food_at_home"] = nutrition.pantry_list(get_pantry())
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
@@ -406,7 +408,31 @@ def _with_macros(plan: dict) -> dict:
 @app.get("/api/foods")
 def foods():
     return [{"name": k, "piece_g": v.get("piece"), "per100": dict(zip(("protein", "carbs", "fat"), v["per100"]))}
-            for k, v in nutrition.FOODS.items()]
+            for k, v in nutrition.all_foods().items()]
+
+
+class CustomFood(BaseModel):
+    name: str
+    protein: float     # per 100 g
+    carbs: float
+    fat: float
+    piece_g: Optional[float] = None
+
+
+@app.post("/api/foods")
+def add_custom_food(f: CustomFood):
+    """My own product, e.g. from the label of something I buy often."""
+    name = f.name.strip()[:60]
+    if not name:
+        raise HTTPException(400, "give the food a name")
+    if any(not 0 <= v <= 100 for v in (f.protein, f.carbs, f.fat)) or f.protein + f.carbs + f.fat > 100:
+        raise HTTPException(400, "macros are per 100 g: each 0-100 and together at most 100")
+    if f.piece_g is not None and not 1 <= f.piece_g <= 2000:
+        raise HTTPException(400, "piece weight must be 1-2000 g")
+    custom = db.get_setting("custom_foods") or {}
+    custom[name] = {"per100": [f.protein, f.carbs, f.fat], **({"piece": f.piece_g} if f.piece_g else {})}
+    db.set_setting("custom_foods", custom)
+    return foods()
 
 
 def _day_type_for_food(date: str) -> str:
@@ -435,6 +461,30 @@ def _food_day(date: str) -> dict:
             "totals": totals, "remaining": remaining}
 
 
+@app.get("/api/pantry")
+def get_pantry():
+    return db.get_setting("pantry") or {"items": {}, "other": ""}
+
+
+class Pantry(BaseModel):
+    items: dict[str, Optional[float]] = {}   # food name -> grams I have (None = some, amount unknown)
+    other: str = ""                          # anything else, as text
+
+
+@app.put("/api/pantry")
+def put_pantry(p: Pantry):
+    items = {}
+    for name, grams in p.items.items():
+        if name not in nutrition.all_foods():
+            raise HTTPException(400, f"unknown food: {name}")
+        if grams is not None and not 0 <= grams <= 20000:
+            raise HTTPException(400, "amount must be 0-20000 g")
+        items[name] = grams
+    data = {"items": items, "other": p.other.strip()[:300]}
+    db.set_setting("pantry", data)
+    return data
+
+
 @app.get("/api/food/{date}")
 def get_food(date: str):
     _check_date(date)
@@ -452,7 +502,7 @@ def add_food(date: str, e: FoodEntry):
     _check_date(date)
     time = now_local()[11:16]
     if e.food:
-        if e.food not in nutrition.FOODS or not e.grams or not 0 < e.grams <= 3000:
+        if e.food not in nutrition.all_foods() or not e.grams or not 0 < e.grams <= 3000:
             raise HTTPException(400, "pick a food and an amount between 1 and 3000 g")
         items = [{"name": e.food, "grams": e.grams, **nutrition.food_macros(e.food, e.grams)}]
     elif e.text and e.text.strip():
@@ -486,7 +536,8 @@ def suggest_food(date: str):
         raise HTTPException(400, "Fill in your weight in Settings first, so the app knows your targets.")
     eaten = [{k: e[k] for k in ("time", "name", "grams")} for e in day["eaten"]]
     try:
-        s = coach.suggest_food(day["remaining"], eaten, routine(), now_local()[11:16],
+        s = coach.suggest_food(day["remaining"], eaten, {**routine(), "food_at_home": nutrition.pantry_list(get_pantry())},
+                               now_local()[11:16],
                                db.get_setting("language", "English"))
     except coach.CoachError as err:
         raise HTTPException(503, str(err))
@@ -499,7 +550,8 @@ def coach_context(date: str):
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
             "my_training_profile": training_profile(),
-            "my_macro_targets": nutrition.table(routine()["weight_kg"])}
+            "my_macro_targets": nutrition.table(routine()["weight_kg"]),
+            "food_at_home": nutrition.pantry_list(get_pantry())}
 
 
 @app.get("/api/plans")
