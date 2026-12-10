@@ -456,56 +456,64 @@ def test_cut_off_answer_gives_a_readable_error(monkeypatch):
     assert coach.make_plan({}, "English", "offseason") == ("ok", "claude-opus-5-5")
 
 
-
-def test_recovery_model_uses_all_history_and_chains_the_plan():
-    from server import model
-    days = {}
+def _synthetic_whoop(n=600, seed=1):
+    """A known world: WHOOP scores recovery from the five signals vs normal; the signals
+    tomorrow depend on today's signals and today's strain. SpO2/skin temp only in the 2nd half
+    (like getting a WHOOP 4.0)."""
     import datetime as dt
-    d0 = dt.date(2025, 1, 1)
-    # a known world: recovery tomorrow = 30 + 0.3 x recovery - 2 x strain + 5 x sleep (+ small noise)
-    rec = 60.0
-    for i in range(400):
-        d = (d0 + dt.timedelta(days=i)).isoformat()
-        strain, sleep = 6 + (i * 7) % 12, 6 + (i % 5) * 0.5
-        days[d] = {"recovery": round(rec, 1), "strain": strain, "sleep_hours": sleep}
-        nxt_sleep = 6 + ((i + 1) % 5) * 0.5
-        rec = 30 + 0.3 * rec - 2 * strain + 5 * nxt_sleep + ((i * 13) % 5 - 2) * 0.5
+    import random
+    rnd = random.Random(seed)
+    d0, days = dt.date(2024, 1, 1), {}
+    hrv, rhr, resp, spo2, skin = 60.0, 52.0, 15.0, 96.5, 33.5
+    hist = []
+    for i in range(n):
+        strain = rnd.uniform(4, 19)
+        hist.append((hrv, rhr, resp, spo2, skin))
+        # like WHOOP: each signal compared with my own normal (30 days before)
+        prev = hist[-31:-1] or hist[-1:]
+        norm = [sum(h[j] for h in prev) / len(prev) for j in range(5)]
+        rec = (58 + 1.2 * (hrv - norm[0]) - 1.5 * (rhr - norm[1]) - 6 * (resp - norm[2])
+               + 2 * (spo2 - norm[3]) - 8 * (skin - norm[4]))
+        days[(d0 + dt.timedelta(days=i)).isoformat()] = {
+            "recovery": max(1, min(99, round(rec + rnd.gauss(0, 2)))), "strain": round(strain, 1),
+            "hrv": round(hrv, 1), "rhr": round(rhr, 1), "respiratory_rate": round(resp, 2),
+            "spo2": round(spo2, 1) if i >= n // 2 else None, "skin_temp": round(skin, 2) if i >= n // 2 else None,
+            "sleep_hours": 7.5}
+        hrv = 60 + 0.5 * (hrv - 60) - 0.9 * (strain - 11) + rnd.gauss(0, 4)
+        rhr = 52 + 0.5 * (rhr - 52) + 0.3 * (strain - 11) + rnd.gauss(0, 1)
+        resp = 15 + 0.5 * (resp - 15) + 0.03 * (strain - 11) + rnd.gauss(0, 0.2)
+        spo2 = 96.5 + rnd.gauss(0, 0.3)
+        skin = 33.5 + 0.4 * (skin - 33.5) + 0.02 * (strain - 11) + rnd.gauss(0, 0.1)
+    return days
+
+
+def test_recovery_model_on_five_signals_is_tested_and_gradual():
+    from server import model
+    days = _synthetic_whoop()
     m = model.fit(days)
-    assert m["pairs"] == 399 and m["first_day"] == "2025-01-01"  # whole history, not the last weeks
-    assert abs(m["c"] + 2) < 0.2 and abs(m["d"] - 5) < 0.6 and m["typical_error"] < 3
-    assert model.predict(m, 60, 18, 7) < model.predict(m, 60, 8, 7) < model.predict(m, 60, 8, 8.5)
+    assert m["first_day"].startswith("2024-01") and m["pairs"] > 500        # all history
+    assert m["step1"]["typical_error"] < 4                                  # signals explain the score
+    assert m["step1"]["weights"]["hrv"] > 0 and m["step1"]["weights"]["rhr"] < 0
+    assert m["typical_error"] < m["baselines"]["same_as_today"]              # better than a simple guess
+    assert m["per_strain_point"] < 0
+    assert m["signals_available"]["skin_temp"] and m["signals_available"]["spo2"]
     last = max(days)
-    nxt = (dt.date.fromisoformat(last) + dt.timedelta(days=1)).isoformat()
-    nxt2 = (dt.date.fromisoformat(last) + dt.timedelta(days=2)).isoformat()
-    plan = {"plan": [{"date": nxt, "target_strain": 18, "bedtime": "22:00", "wake_time": "07:00"},
-                     {"date": nxt2, "target_strain": 6, "bedtime": "22:00", "wake_time": "07:00"}]}
-    out = model.fill_plan(plan, m, days)
-    a, b = out["plan"]
-    assert a["recovery_source"] == "model" and b["recovery_source"] == "model"
-    assert b["expected_recovery"] == model.predict(m, a["expected_recovery"], 18, 9 * model.ASLEEP_SHARE)
-    assert model.fit({k: days[k] for k in list(days)[:20]}) is None  # too little data
+    table = model.options(m, days, last)["table"]
+    exp = [r["expected"] for r in table]
+    assert exp == sorted(exp, reverse=True) and exp[0] > exp[-1]            # more strain, lower recovery
+    # gradual: one point more target recovery never moves the max strain by more than ~1.5
+    prev = None
+    for target in range(exp[-1] + 1, exp[0]):
+        ms = model.options(m, days, last, target)["max_strain"]
+        if prev is not None and ms is not None:
+            assert 0 <= prev - ms <= 1.5
+        prev = ms
+    assert model.fit({k: days[k] for k in list(days)[:25]}) is None         # too little data
+    assert "_fits" not in model.public(m)
 
 
-def test_recovery_target_gives_max_strain_day_before(client, monkeypatch):
-    from server import model, coach, main
-    m = {"a": 30.0, "b": 0.3, "c": -2.0, "d": 5.0, "usual_sleep_hours": 7.0}
-    # 70 = 30 + 0.3*60 - 2*s + 5*8  ->  s = 9
-    assert model.max_strain(m, 70, 60, 8) == 9.0
-    assert model.max_strain(m, 99, 20, 5) == 0.0  # not reachable: rest
-    lim = model.strain_limits(m, {"2026-12-12": 70}, {"2026-12-11": {"recovery": 60}})
-    assert lim[0]["day_before"] == "2026-12-11" and lim[0]["max_strain_day_before"] == 9.0
-    plan = {"plan": [{"date": "2026-12-11", "weekday": "Fri", "target_strain": 8, "bedtime": "22:00", "wake_time": "07:00"},
-                     {"date": "2026-12-12", "weekday": "Sat", "target_strain": 6, "bedtime": "22:00", "wake_time": "07:00"}]}
-    out = model.fill_plan(plan, m, {"2026-12-10": {"recovery": 60, "strain": 10}}, {"2026-12-12": 70})
-    fri, sat = out["plan"]
-    assert sat["target_recovery"] == 70 and fri["max_strain_for_target"]["target"] == 70
-    assert fri["max_strain_for_target"]["max_strain"] == model.max_strain(m, 70, fri["expected_recovery"], 9 * model.ASLEEP_SHARE)
-
-
-
-def test_daily_plan_from_target_and_planned_sleep(client, monkeypatch):
-    from server import coach, main, model
-    # the test "today" is 2026-11-24, so the plan is for today and the target is for 25 Nov
+def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
+    from server import coach, main
     seen = {}
     day = coach.PlanDay(date="2026-11-24", weekday="Tue", type="gym", title="Upper", details="d",
                         bedtime="22:30", wake_time="07:30", target_strain=10)
@@ -515,10 +523,26 @@ def test_daily_plan_from_target_and_planned_sleep(client, monkeypatch):
     assert client.post("/api/coach", json={**body, "bedtime": "10pm"}).status_code == 400
     p = client.post("/api/coach", json=body).json()
     lim = seen["today_limit"]
-    assert lim["target_tomorrow"] == 70 and lim["planned_sleep_hours"] == round(9 * model.ASLEEP_SHARE, 1)
-    m = seen["my_recovery_model"]
-    assert lim["max_strain"] == model.max_strain(m, 70, lim["recovery_today"], lim["planned_sleep_hours"])
-    assert len(p["plan"]) == 1 and p["today_limit"] == lim and p["tomorrow"]["date"] == "2026-11-25"
-    assert client.get("/api/day/2026-11-24").json() is not None
-    rm = client.get("/api/recovery-model/2026-11-24").json()
-    assert rm["target_tomorrow"] == 70 and rm["plan_day"] == "2026-11-24" and len(rm["evidence"]) == 5
+    assert lim["target_tomorrow"] == 70 and lim["recovery_today_source"] == "measured"
+    assert [r["strain"] for r in lim["strain_table"]][:2] == [4, 6]
+    assert seen["my_sleep_plan"] == {"bedtime": "22:30", "wake_time": "07:30"} and "_fits" not in seen["my_recovery_model"]
+    assert len(p["plan"]) == 1 and p["tomorrow"]["date"] == "2026-11-25"
+    rm = client.get("/api/recovery-model/2026-11-24?target=60").json()
+    assert rm["target_tomorrow"] == 60 and rm["limit"]["target_tomorrow"] == 60 and len(rm["evidence"]) == 5
+    assert client.get("/api/recovery-model/2026-11-24").json()["target_tomorrow"] == 70  # saved for tomorrow
+
+
+def test_old_database_gets_the_new_signal_columns(tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as c:
+        c.execute("CREATE TABLE days (date TEXT PRIMARY KEY, recovery REAL, hrv REAL, rhr REAL, strain REAL, "
+                  "sleep_hours REAL, sleep_performance REAL, source TEXT NOT NULL DEFAULT 'demo')")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("DB_PATH", str(path))
+    from server import db
+    db.init_db()
+    db.init_db()  # twice is fine
+    with sqlite3.connect(path) as c:
+        cols = {r[1] for r in c.execute("PRAGMA table_info(days)")}
+    assert {"respiratory_rate", "spo2", "skin_temp"} <= cols

@@ -64,6 +64,9 @@ def generate(end: dt.date | None = None, days: int = 120, seed: int = 15) -> tup
         rec = max(12, min(98, rec))
         hrv = max(18, 52 + 0.45 * (rec - 60) + rnd.gauss(0, 4))
         rhr = max(42, 56 - 0.12 * (rec - 60) + rnd.gauss(0, 1.5))
+        resp = 14.8 - 0.012 * (rec - 60) + rnd.gauss(0, 0.25)
+        spo2 = min(99.5, 96.4 + 0.01 * (rec - 60) + rnd.gauss(0, 0.4))
+        skin = 33.6 - 0.006 * (rec - 60) + rnd.gauss(0, 0.15)
 
         if plan is None:
             strain = rnd.uniform(5.5, 8.5)
@@ -82,6 +85,7 @@ def generate(end: dt.date | None = None, days: int = 120, seed: int = 15) -> tup
             "date": d.isoformat(), "recovery": round(rec), "hrv": round(hrv, 1), "rhr": round(rhr),
             "strain": round(strain, 1), "sleep_hours": round(sleep, 2),
             "sleep_performance": round(min(100, sleep / 8.2 * 100)), "source": "demo",
+            "respiratory_rate": round(resp, 1), "spo2": round(spo2, 1), "skin_temp": round(skin, 2),
         })
 
         if plan and not is_today:  # today's session hasn't happened yet
@@ -135,8 +139,10 @@ def load(end: dt.date | None = None) -> None:
         c.execute("DELETE FROM days WHERE source = 'demo'")
         c.execute("DELETE FROM workouts WHERE source = 'demo'")
         c.executemany(
-            "INSERT INTO days VALUES (:date, :recovery, :hrv, :rhr, :strain, :sleep_hours, "
-            ":sleep_performance, :source) ON CONFLICT(date) DO NOTHING", day_rows)
+            "INSERT INTO days(date, recovery, hrv, rhr, strain, sleep_hours, sleep_performance, source, "
+            "respiratory_rate, spo2, skin_temp) VALUES (:date, :recovery, :hrv, :rhr, :strain, :sleep_hours, "
+            ":sleep_performance, :source, :respiratory_rate, :spo2, :skin_temp) ON CONFLICT(date) DO NOTHING",
+            day_rows)
         c.executemany(
             "INSERT INTO workouts VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :avg_hr, "
             ":max_hr, :kilojoule, :distance_m, :tag, :note, :source) ON CONFLICT(id) DO NOTHING", workouts)

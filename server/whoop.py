@@ -176,7 +176,8 @@ def map_records(cycles, recoveries, sleeps, workouts) -> tuple[dict, list]:
             continue
         days.setdefault(d, {"date": d}).update(
             recovery=score.get("recovery_score"), hrv=score.get("hrv_rmssd_milli"),
-            rhr=score.get("resting_heart_rate"))
+            rhr=score.get("resting_heart_rate"), spo2=score.get("spo2_percentage"),
+            skin_temp=score.get("skin_temp_celsius"))
     for s in sleeps:
         if s.get("nap") or s.get("score_state") != "SCORED":
             continue
@@ -191,7 +192,8 @@ def map_records(cycles, recoveries, sleeps, workouts) -> tuple[dict, list]:
         asleep = (st.get("total_in_bed_time_milli") or 0) - (st.get("total_awake_time_milli") or 0)
         days.setdefault(d, {"date": d}).update(
             sleep_hours=round(asleep / 3_600_000, 2) if asleep > 0 else None,
-            sleep_performance=score.get("sleep_performance_percentage"))
+            sleep_performance=score.get("sleep_performance_percentage"),
+            respiratory_rate=score.get("respiratory_rate"))
     out_w = []
     for w in workouts:
         if w.get("score_state") != "SCORED":
@@ -217,7 +219,8 @@ HISTORY_START = dt.datetime(2015, 1, 1, tzinfo=dt.timezone.utc)  # before any WH
 def sync(days_back: int | None = None) -> dict:
     """First sync: my whole WHOOP history. After that only the last 30 days (fast),
     which also picks up scores WHOOP finished later and my edits."""
-    full = days_back is None and not db.get_setting("history_synced")
+    # "history_v2": full history once more, to also fetch respiratory rate, SpO2 and skin temp
+    full = days_back is None and not db.get_setting("history_v2_synced")
     if full:
         start = HISTORY_START
     else:
@@ -230,19 +233,21 @@ def sync(days_back: int | None = None) -> dict:
     _store(days, out_w)
     if full:
         db.set_setting("history_synced", True)
+        db.set_setting("history_v2_synced", True)
     return {"days": len(days), "workouts": len(out_w), "cycles": len(cycles), "full_history": full}
 
 
 def _store(days: dict, out_w: list) -> None:
-    cols = ["recovery", "hrv", "rhr", "strain", "sleep_hours", "sleep_performance"]
+    cols = ["recovery", "hrv", "rhr", "strain", "sleep_hours", "sleep_performance",
+            "respiratory_rate", "spo2", "skin_temp"]
     with db.session() as c:
         # The first real sync replaces the demo data.
         c.execute("DELETE FROM days WHERE source = 'demo'")
         c.execute("DELETE FROM workouts WHERE source = 'demo'")
         for d in days.values():
             c.execute(
-                "INSERT INTO days(date, recovery, hrv, rhr, strain, sleep_hours, sleep_performance, source) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, 'whoop') ON CONFLICT(date) DO UPDATE SET "
+                "INSERT INTO days(date, " + ", ".join(cols) + ", source) "
+                "VALUES (?, " + ", ".join("?" for _ in cols) + ", 'whoop') ON CONFLICT(date) DO UPDATE SET "
                 + ", ".join(f"{k} = COALESCE(excluded.{k}, days.{k})" for k in cols) + ", source = 'whoop'",
                 [d["date"]] + [d.get(k) for k in cols])
         for w in out_w:

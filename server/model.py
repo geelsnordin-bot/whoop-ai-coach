@@ -1,44 +1,74 @@
-"""My recovery model: predicts tomorrow's WHOOP recovery from my own history.
+"""My recovery model, built on the five body signals WHOOP measures every night:
+HRV, resting heart rate, respiratory rate, blood oxygen (SpO2) and skin temperature.
 
-    recovery tomorrow = a + b * recovery today + c * strain today + d * sleep tonight (hours)
+WHOOP turns those signals, compared with my own normal, into the recovery score. The model
+works in two steps, both fitted on all my history in plain Python:
 
-Fitted with ordinary least squares on every pair of consecutive days in my data (plain
-Python, no AI). The coach picks the training (strain) and bedtimes; the app then uses this
-model to work out the expected recovery for each plan day, so that number is not a guess.
+1. Recovery from the five signals (how WHOOP scores me):
+       recovery = a + w1*HRV vs normal + w2*RHR vs normal + w3*resp. rate vs normal
+                    + w4*SpO2 vs normal + w5*skin temp vs normal
+   "vs normal" = that morning's value minus my average over the 30 days before.
+
+2. Tomorrow's signals from today's signals and today's load:
+       signal tomorrow (vs normal) = c + p*signal today + q*strain today + r*average strain last 7 days
+   for each of the five signals.
+
+To plan a day the app fills in a strain, predicts tomorrow's five signals (step 2) and scores
+them (step 1). The highest strain that still gives my target recovery is the "max strain".
+
+Both steps are ridge regressions (least squares with a small penalty that keeps the weights
+stable); the penalty is picked by rolling cross-validation, where the model is always tested on
+days after the ones it learned from. The same test is run for two simple guesses ("same as
+today" and "my 30-day average") so I can see whether the model is really better.
 """
 from __future__ import annotations
 
 from datetime import date as _date, datetime, timedelta
+from statistics import mean, pstdev
 
-FEATURES = ("recovery_today", "strain_today", "sleep_tonight")
+SIGNALS = ["hrv", "rhr", "respiratory_rate", "spo2", "skin_temp"]
+LABELS = {"hrv": "HRV (ms)", "rhr": "resting heart rate (bpm)", "respiratory_rate": "respiratory rate (/min)",
+          "spo2": "blood oxygen SpO2 (%)", "skin_temp": "skin temperature (°C)"}
 MIN_PAIRS = 30
-ASLEEP_SHARE = 0.9  # hours asleep / hours in bed, when the plan gives bed and wake times
+ASLEEP_SHARE = 0.9
+LAMBDAS = [0.3, 1, 3, 10, 30, 100, 300]
 
 
-def _next(d: str) -> str:
-    return (_date.fromisoformat(d) + timedelta(days=1)).isoformat()
+def _shift(d: str, n: int) -> str:
+    return (_date.fromisoformat(d) + timedelta(days=n)).isoformat()
 
 
-def pairs(days: dict) -> list[tuple[list[float], float]]:
-    """([recovery today, strain today, sleep that night], recovery the next morning)."""
+def _normal(days: dict, d: str, key: str, n: int = 30) -> float | None:
+    vals = [days[k][key] for k in (_shift(d, -i) for i in range(1, n + 1))
+            if k in days and days[k].get(key) is not None]
+    return mean(vals) if len(vals) >= 7 else None
+
+
+def deviations(days: dict, d: str) -> list[float] | None:
+    """The five signals on day d minus my 30-day normal (0 for a signal I do not have, e.g.
+    SpO2 and skin temperature before WHOOP 4.0). None if HRV or RHR is missing."""
+    row = days.get(d) or {}
     out = []
-    for d, row in days.items():
-        nxt = days.get(_next(d))
-        if not nxt:
-            continue
-        x = [row.get("recovery"), row.get("strain"), nxt.get("sleep_hours")]
-        y = nxt.get("recovery")
-        if None in x or y is None:
-            continue
-        # leave out days where the strap was (mostly) not worn or the sleep was not tracked well
-        if x[1] < 2 or not 3 <= x[2] <= 13:
-            continue
-        out.append(([float(v) for v in x], float(y)))
+    for key in SIGNALS:
+        v, base = row.get(key), _normal(days, d, key)
+        if v is None or base is None:
+            if key in ("hrv", "rhr"):
+                return None
+            out.append(0.0)
+        else:
+            out.append(float(v) - base)
     return out
 
 
+def _strain7(days: dict, d: str, strain: float) -> float:
+    s = [strain] + [days[k]["strain"] for k in (_shift(d, -i) for i in range(1, 7))
+                    if k in days and days[k].get("strain") is not None]
+    return mean(s)
+
+
+# ---- ridge regression in plain Python ------------------------------------------------------
+
 def _solve(a: list[list[float]], b: list[float]) -> list[float]:
-    """Gaussian elimination for a small linear system."""
     n = len(b)
     m = [row[:] + [b[i]] for i, row in enumerate(a)]
     for col in range(n):
@@ -53,92 +83,178 @@ def _solve(a: list[list[float]], b: list[float]) -> list[float]:
     return [m[i][n] / m[i][i] for i in range(n)]
 
 
-def _fit(data: list[tuple[list[float], float]], ridge: float = 1e-3) -> list[float]:
-    rows = [[1.0] + x for x, _ in data]
-    k = len(rows[0])
-    xtx = [[sum(r[i] * r[j] for r in rows) + (ridge if i == j and i > 0 else 0) for j in range(k)] for i in range(k)]
-    xty = [sum(r[i] * y for r, (_, y) in zip(rows, data)) for i in range(k)]
-    return _solve(xtx, xty)
+def _ridge(xs: list[list[float]], ys: list[float], lam: float) -> dict:
+    k = len(xs[0])
+    mu = [mean(x[j] for x in xs) for j in range(k)]
+    sd = [pstdev([x[j] for x in xs]) or 1.0 for j in range(k)]
+    z = [[(x[j] - mu[j]) / sd[j] for j in range(k)] for x in xs]
+    ym = mean(ys)
+    a = [[sum(r[i] * r[j] for r in z) + (lam if i == j else 0.0) for j in range(k)] for i in range(k)]
+    b = [sum(r[i] * (y - ym) for r, y in zip(z, ys)) for i in range(k)]
+    w = _solve(a, b)
+    coef = [w[j] / sd[j] for j in range(k)]
+    return {"b": ym - sum(c * m for c, m in zip(coef, mu)), "w": coef}
 
 
-def _predict(coef: list[float], x: list[float]) -> float:
-    return max(1.0, min(99.0, coef[0] + sum(c * v for c, v in zip(coef[1:], x))))
+def _lin(f: dict, x: list[float]) -> float:
+    return f["b"] + sum(c * v for c, v in zip(f["w"], x))
 
 
-def fit(days: dict) -> dict | None:
-    """The fitted model, or None when there are fewer than MIN_PAIRS usable day pairs.
-    The typical error is measured honestly: fit on the oldest 80%, test on the newest 20%."""
-    data = pairs(days)
-    if len(data) < MIN_PAIRS:
-        return None
-    try:
-        cut = int(len(data) * 0.8)
-        test_coef = _fit(data[:cut])
-        mae = sum(abs(_predict(test_coef, x) - y) for x, y in data[cut:]) / (len(data) - cut)
-        coef = _fit(data)
-    except ValueError:
-        return None
-    avg_sleep = sum(x[2] for x, _ in data) / len(data)  # all history, not just recent weeks
-    return {
-        "formula": "recovery tomorrow = a + b x recovery today + c x strain today + d x hours of sleep tonight",
-        "a": round(coef[0], 2), "b": round(coef[1], 3), "c": round(coef[2], 2), "d": round(coef[3], 2),
-        "pairs": len(data),
-        "typical_error": round(mae, 1),
-        "usual_sleep_hours": round(avg_sleep, 1),
-        "first_day": min(days), "last_day": max(days),
-        "in_words": (f"Each extra point of strain changes next-day recovery by {coef[2]:+.1f}%, each extra "
-                     f"hour of sleep by {coef[3]:+.1f}%. Fitted on all {len(data)} day pairs in my history; typical error "
-                     f"±{mae:.0f}% on the newest days."),
-    }
+def _score(f: dict, dev: list[float]) -> float:
+    return max(1.0, min(99.0, _lin(f, dev)))
 
 
-STRAIN_BINS = [(0, 8), (8, 11), (11, 14), (14, 17), (17, 22)]
+def _folds(n: int, k: int = 5):
+    """Expanding window: learn from everything before a block of days, test on that block."""
+    start = max(20, n // (k + 1))
+    size = max(1, (n - start) // k)
+    for i in range(k):
+        lo, hi = start + i * size, (n if i == k - 1 else start + (i + 1) * size)
+        if lo < hi:
+            yield lo, hi
 
 
-def evidence(days: dict) -> list[dict]:
-    """What really happened in my history: next-morning recovery after each strain range.
-    Lets me check the model against my own experience."""
-    data = pairs(days)
+# ---- data ----------------------------------------------------------------------------------
+
+def score_rows(days: dict) -> list[tuple[str, list[float], float]]:
+    """(date, five deviations, recovery) for step 1."""
     out = []
-    for lo, hi in STRAIN_BINS:
-        ys = [y for x, y in data if lo <= x[1] < hi]
-        ups = [y - x[0] for x, y in data if lo <= x[1] < hi]
-        out.append({"strain": f"{lo}-{hi if hi < 22 else 21}", "days": len(ys),
-                    "avg_next_recovery": round(sum(ys) / len(ys)) if ys else None,
-                    "avg_change": round(sum(ups) / len(ups)) if ups else None,
-                    "share_green_next": round(100 * sum(y >= 67 for y in ys) / len(ys)) if ys else None})
+    for d in sorted(days):
+        rec = days[d].get("recovery")
+        dev = deviations(days, d) if rec is not None else None
+        if dev is not None:
+            out.append((d, dev, float(rec)))
     return out
 
 
-def predict(m: dict, recovery_today: float, strain_today: float, sleep_tonight: float) -> int:
-    return round(_predict([m["a"], m["b"], m["c"], m["d"]], [recovery_today, strain_today, sleep_tonight]))
-
-
-def max_strain(m: dict, target: float, recovery_day_before: float, sleep_night_before: float) -> float | None:
-    """The model turned around: the highest strain on the day before a target that still
-    gives the target recovery. None when strain does not lower recovery in my data."""
-    if m["c"] >= 0:
-        return None
-    s = (target - m["a"] - m["b"] * recovery_day_before - m["d"] * sleep_night_before) / m["c"]
-    return round(max(0.0, min(21.0, s)), 1)
-
-
-def strain_limits(m: dict | None, targets: dict, days: dict, sleep_hours: float = 8.0) -> list[dict]:
-    """Before the plan exists: for each recovery target, the max strain on the day before,
-    assuming {sleep_hours} h of sleep and, for that day's own recovery, the real number if it is
-    known, else my average recovery over all history."""
-    if not m or not targets:
-        return []
-    recs = [r["recovery"] for r in days.values() if r.get("recovery") is not None]
-    avg_rec = sum(recs) / len(recs) if recs else 50
+def next_rows(days: dict) -> list[dict]:
+    """Pairs of days for step 2 and for the honest test of the whole chain."""
     out = []
-    for t_date, target in sorted(targets.items()):
-        before = (_date.fromisoformat(t_date) - timedelta(days=1)).isoformat()
-        rec = (days.get(before) or {}).get("recovery")
-        assumed = rec if rec is not None else avg_rec
-        out.append({"target_date": t_date, "target_recovery": target, "day_before": before,
-                    "max_strain_day_before": max_strain(m, target, assumed, sleep_hours),
-                    "assumes_recovery_day_before": round(assumed), "assumes_sleep_hours": sleep_hours})
+    for d in sorted(days):
+        row, nxt = days[d], days.get(_shift(d, 1))
+        if not nxt or nxt.get("recovery") is None or row.get("recovery") is None:
+            continue
+        strain = row.get("strain")
+        if strain is None or strain < 2:  # strap (mostly) not worn
+            continue
+        today, tomorrow = deviations(days, d), deviations(days, _shift(d, 1))
+        if today is None or tomorrow is None:
+            continue
+        out.append({"date": d, "today": today, "tomorrow": tomorrow, "strain": float(strain),
+                    "strain7": _strain7(days, d, float(strain)), "rec_today": float(row["recovery"]),
+                    "rec_tomorrow": float(nxt["recovery"]), "rec_30d": _normal(days, d, "recovery")})
+    return out
+
+
+def _fit_all(scores: list, nexts: list, lam: float) -> dict:
+    step1 = _ridge([x for _, x, _ in scores], [y for _, _, y in scores], lam)
+    step2 = {}
+    for j, key in enumerate(SIGNALS):
+        xs = [[r["today"][j], r["strain"], r["strain7"]] for r in nexts]
+        ys = [r["tomorrow"][j] for r in nexts]
+        step2[key] = _ridge(xs, ys, lam) if any(ys) else {"b": 0.0, "w": [0.0, 0.0, 0.0]}
+    return {"step1": step1, "step2": step2}
+
+
+def _chain(fits: dict, today: list[float], strain: float, strain7: float) -> tuple[list[float], float]:
+    dev = [_lin(fits["step2"][k], [today[j], strain, strain7]) for j, k in enumerate(SIGNALS)]
+    return dev, _score(fits["step1"], dev)
+
+
+def fit(days: dict) -> dict | None:
+    scores, nexts = score_rows(days), next_rows(days)
+    if len(nexts) < MIN_PAIRS or len(scores) < MIN_PAIRS:
+        return None
+    try:
+        # pick the penalty on the whole chain, tested on later days only
+        cv = {}
+        for lam in LAMBDAS:
+            errs = []
+            for lo, hi in _folds(len(nexts)):
+                cut = nexts[lo]["date"]
+                f = _fit_all([s for s in scores if s[0] <= cut], nexts[:lo], lam)
+                errs += [abs(_chain(f, r["today"], r["strain"], r["strain7"])[1] - r["rec_tomorrow"])
+                         for r in nexts[lo:hi]]
+            cv[lam] = mean(errs)
+        lam = min(cv, key=cv.get)
+        # step 1 on its own: how well do the five signals explain the recovery score?
+        s1 = []
+        for lo, hi in _folds(len(scores)):
+            f1 = _ridge([x for _, x, _ in scores[:lo]], [y for _, _, y in scores[:lo]], lam)
+            s1 += [abs(_score(f1, x) - y) for _, x, y in scores[lo:hi]]
+        fits = _fit_all(scores, nexts, lam)
+    except ValueError:
+        return None
+    same, avg30 = [], []
+    for lo, hi in _folds(len(nexts)):
+        for r in nexts[lo:hi]:
+            same.append(abs(r["rec_today"] - r["rec_tomorrow"]))
+            if r["rec_30d"] is not None:
+                avg30.append(abs(r["rec_30d"] - r["rec_tomorrow"]))
+    err = round(cv[lam], 1)
+    base = {"same_as_today": round(mean(same), 1), "my_30d_average": round(mean(avg30), 1) if avg30 else None}
+    has = {k: any(s[1][j] != 0 for s in scores) for j, k in enumerate(SIGNALS)}
+    st = {k: round(fits["step2"][k]["w"][1], 3) for k in SIGNALS}  # change per point of strain today
+    w1 = {k: round(v, 3) for k, v in zip(SIGNALS, fits["step1"]["w"])}
+    per_strain = sum(w1[k] * st[k] for k in SIGNALS)
+    return {
+        "step1": {"intercept": round(fits["step1"]["b"], 2), "weights": w1,
+                  "typical_error": round(mean(s1), 1)},
+        "step2": {k: {"intercept": round(v["b"], 3), "today": round(v["w"][0], 3), "strain": round(v["w"][1], 3),
+                      "strain_7d": round(v["w"][2], 3)} for k, v in fits["step2"].items()},
+        "_fits": fits, "labels": LABELS, "signals_available": has, "penalty": lam,
+        "pairs": len(nexts), "first_day": nexts[0]["date"], "last_day": nexts[-1]["date"],
+        "typical_error": err, "baselines": base,
+        "per_strain_point": round(per_strain, 2),
+        "in_words": (f"The five signals explain my recovery score to within ±{mean(s1):.0f}% on average. "
+                     f"Predicting tomorrow is harder: tested on {len(nexts)} later days the model is off by "
+                     f"±{err:.0f}% (\"same as today\": ±{base['same_as_today']:.0f}%"
+                     + (f", \"my 30-day average\": ±{base['my_30d_average']:.0f}%" if base["my_30d_average"] else "")
+                     + f"). Each extra point of strain today changes tomorrow's recovery by {per_strain:+.1f}%."),
+    }
+
+
+def public(m: dict | None) -> dict | None:
+    """The model without its internal fit objects (for JSON and for Claude)."""
+    return None if m is None else {k: v for k, v in m.items() if not k.startswith("_")}
+
+
+def predict_next(m: dict, days: dict, d: str, strain: float, today: list[float] | None = None) -> dict | None:
+    """Tomorrow's five signals and recovery if I do `strain` on day d."""
+    today = today if today is not None else deviations(days, d)
+    if today is None or strain is None:
+        return None
+    dev, rec = _chain(m["_fits"], today, strain, _strain7(days, d, strain))
+    return {"recovery": round(rec), "signals_vs_normal": {k: round(v, 2) for k, v in zip(SIGNALS, dev)}}
+
+
+def options(m: dict, days: dict, d: str, target: float | None = None, today: list[float] | None = None) -> dict:
+    """Expected recovery tomorrow for a range of strains, and the highest strain (steps of 0.5)
+    that still reaches the target. Gradual: tomorrow's recovery falls smoothly with strain."""
+    table = []
+    for s in (4, 6, 8, 10, 12, 14, 16, 18, 20):
+        p = predict_next(m, days, d, s, today)
+        table.append({"strain": s, "expected": p and p["recovery"]})
+    best = None
+    if target is not None:
+        for i in range(0, 43):
+            p = predict_next(m, days, d, i / 2, today)
+            if p is not None and p["recovery"] >= target:
+                best = i / 2
+    return {"table": table, "max_strain": best}
+
+
+def evidence(days: dict) -> list[dict]:
+    """What really happened: next-morning recovery after each strain range, all my history."""
+    rows = next_rows(days)
+    out = []
+    for lo, hi in [(0, 8), (8, 11), (11, 14), (14, 17), (17, 22)]:
+        sel = [r for r in rows if lo <= r["strain"] < hi]
+        ys = [r["rec_tomorrow"] for r in sel]
+        out.append({"strain": f"{lo}-{hi if hi < 22 else 21}", "days": len(sel),
+                    "avg_next_recovery": round(mean(ys)) if ys else None,
+                    "avg_change": round(mean(r["rec_tomorrow"] - r["rec_today"] for r in sel)) if sel else None,
+                    "share_green_next": round(100 * sum(y >= 67 for y in ys) / len(ys)) if ys else None})
     return out
 
 
@@ -153,50 +269,19 @@ def hours_in_bed(bedtime: str | None, wake_time: str | None) -> float | None:
 
 
 def fill_plan(plan: dict, m: dict | None, days: dict, targets: dict | None = None) -> dict:
-    """Put the model's expected recovery on each plan day, chaining day after day:
-    the morning of each day follows from the day before (its recovery, its planned strain)
-    and the planned night (bedtime the evening before, wake-up time that morning)."""
-    plan["recovery_model"] = m
-    prev = None  # (recovery, strain, bedtime) of the day before
+    """Expected recovery on each plan day: measured when it exists, else predicted from the
+    day before with its planned strain."""
+    plan["recovery_model"] = public(m)
     for day in plan.get("plan", []):
-        actual = (days.get(day["date"]) or {}).get("recovery")
+        d = day["date"]
+        actual = (days.get(d) or {}).get("recovery")
         if actual is not None:
             day["expected_recovery"], day["recovery_source"] = round(actual), "measured"
-        elif m is None:
-            day["expected_recovery"], day["recovery_source"] = None, None
         else:
-            if prev is None:  # the plan starts after the selected day: use its real numbers
-                before = days.get((_date.fromisoformat(day["date"]) - timedelta(days=1)).isoformat()) or {}
-                prev = (before.get("recovery"), before.get("strain"), None)
-            in_bed = hours_in_bed(prev[2], day.get("wake_time"))
-            sleep = in_bed * ASLEEP_SHARE if in_bed else m["usual_sleep_hours"]
-            if prev[0] is None or prev[1] is None:
-                day["expected_recovery"], day["recovery_source"] = None, None
-            else:
-                day["expected_recovery"] = predict(m, prev[0], prev[1], sleep)
-                day["recovery_source"] = "model"
-        strain = day.get("target_strain")
-        if strain is None:
-            strain = (days.get(day["date"]) or {}).get("strain")
-        prev = (day["expected_recovery"], strain, day.get("bedtime"))
-    _limits_on_plan(plan, m, targets or {})
+            before = _shift(d, -1)
+            strain = (days.get(before) or {}).get("strain")
+            p = predict_next(m, days, before, strain) if m and strain is not None else None
+            day["expected_recovery"], day["recovery_source"] = (p["recovery"], "model") if p else (None, None)
+        if targets and d in targets:
+            day["target_recovery"] = targets[d]
     return plan
-
-
-def _limits_on_plan(plan: dict, m: dict | None, targets: dict) -> None:
-    """On the day before each recovery target: the max strain that still reaches it, from that
-    day's expected recovery and the planned night."""
-    days_ = plan.get("plan", [])
-    for i, day in enumerate(days_):
-        t = targets.get(day["date"])
-        if t is not None:
-            day["target_recovery"] = t
-        if not m or i == 0 or t is None:
-            continue
-        before = days_[i - 1]
-        if before.get("expected_recovery") is None:
-            continue
-        in_bed = hours_in_bed(before.get("bedtime"), day.get("wake_time"))
-        sleep = in_bed * ASLEEP_SHARE if in_bed else m["usual_sleep_hours"]
-        before["max_strain_for_target"] = {"date": day["date"], "weekday": day.get("weekday"), "target": t,
-                                           "max_strain": max_strain(m, t, before["expected_recovery"], sleep)}
