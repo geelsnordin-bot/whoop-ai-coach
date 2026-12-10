@@ -118,6 +118,21 @@ use it daily until 15 Dec and fix the worst problem each week.
 The coach request turns on Anthropic's server-side fallback (`fallbacks: "default"`): if
 the model declines a request for a safety reason, the API retries it on a fallback model.
 
+### My recovery model
+
+`server/model.py` fits a small linear model on **all** my WHOOP history (every pair of
+consecutive days, plain Python least squares, no AI):
+
+```
+recovery tomorrow = a + b × recovery today + c × strain today + d × hours of sleep tonight
+```
+
+The typical error is measured on the newest 20% of days after fitting on the older 80%.
+Claude chooses the training (target strain) and bedtimes; the app then chains the model
+day by day to fill in each plan day's **expected recovery**, and shows the formula under the
+plan. The model is also in the coach context, so Claude can pick strains and bedtimes that
+reach my recovery targets.
+
 ### Science behind the coach
 
 The coach prompt has a short block of evidence-based defaults. Nordin's own WHOOP data comes

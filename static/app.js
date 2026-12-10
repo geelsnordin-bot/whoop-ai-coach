@@ -223,18 +223,29 @@ function planHtml(plan) {
       if (p.bedtime || p.wake_time)
         extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
       if (p.target_strain != null || p.expected_recovery != null)
-        extra += `<div class="sleep-line">🎯 Strain ${p.target_strain != null ? esc(String(p.target_strain)) : "–"} · expected recovery ${p.expected_recovery != null ? esc(String(p.expected_recovery)) + "%" : "–"}</div>`;
+        extra += `<div class="sleep-line">🎯 Strain ${p.target_strain != null ? esc(String(p.target_strain)) : "–"} · ${
+          p.recovery_source === "measured" ? "recovery" : "expected recovery"} ${p.expected_recovery != null ? esc(String(p.expected_recovery)) + "%" : "–"}${
+          p.recovery_source ? ` <span class="muted">(${p.recovery_source === "measured" ? "measured" : "my model"})</span>` : ""}</div>`;
+      if (p.target_recovery != null)
+        extra += `<div class="sleep-line">🎯 Your target: ${esc(String(p.target_recovery))}% ${p.expected_recovery != null
+          ? (p.expected_recovery >= p.target_recovery ? "· on track ✅" : `· ${p.target_recovery - p.expected_recovery}% short`) : ""}</div>`;
+      if (p.max_strain_for_target && p.max_strain_for_target.max_strain != null)
+        extra += `<div class="sleep-line">⚠️ Max strain ${esc(String(p.max_strain_for_target.max_strain))} this day to reach your ${esc(String(p.max_strain_for_target.target))}% target on ${esc(p.max_strain_for_target.weekday || p.max_strain_for_target.date)}</div>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
         <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })
     .join("");
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
+  const rm = plan.recovery_model;
+  const modelNote = rm
+    ? `<p class="muted small">📈 Expected recovery = my own model: recovery tomorrow = ${rm.a} + ${rm.b} × recovery today ${rm.c >= 0 ? "+" : "−"} ${Math.abs(rm.c)} × strain ${rm.d >= 0 ? "+" : "−"} ${Math.abs(rm.d)} × hours of sleep. ${esc(rm.in_words)}</p>`
+    : (plan.recovery_model === null ? `<p class="muted small">📈 Not enough days yet for my recovery model (needs 30 day pairs).</p>` : "");
   const sci = plan.principles && plan.principles.length
     ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
-    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${sci}${gaps}
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${modelNote}${sci}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 
