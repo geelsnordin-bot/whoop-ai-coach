@@ -226,6 +226,11 @@ function planHtml(plan) {
         extra += `<div class="sleep-line">🎯 Strain ${p.target_strain != null ? esc(String(p.target_strain)) : "–"} · ${
           p.recovery_source === "measured" ? "recovery" : "expected recovery"} ${p.expected_recovery != null ? esc(String(p.expected_recovery)) + "%" : "–"}${
           p.recovery_source ? ` <span class="muted">(${p.recovery_source === "measured" ? "measured" : "my model"})</span>` : ""}</div>`;
+      if (p.target_recovery != null)
+        extra += `<div class="sleep-line">🎯 Your target: ${esc(String(p.target_recovery))}% ${p.expected_recovery != null
+          ? (p.expected_recovery >= p.target_recovery ? "· on track ✅" : `· ${p.target_recovery - p.expected_recovery}% short`) : ""}</div>`;
+      if (p.max_strain_for_target && p.max_strain_for_target.max_strain != null)
+        extra += `<div class="sleep-line">⚠️ Max strain ${esc(String(p.max_strain_for_target.max_strain))} this day to reach your ${esc(String(p.max_strain_for_target.target))}% target on ${esc(p.max_strain_for_target.weekday || p.max_strain_for_target.date)}</div>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
         <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })

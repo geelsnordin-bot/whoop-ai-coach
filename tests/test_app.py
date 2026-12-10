@@ -484,3 +484,26 @@ def test_recovery_model_uses_all_history_and_chains_the_plan():
     assert a["recovery_source"] == "model" and b["recovery_source"] == "model"
     assert b["expected_recovery"] == model.predict(m, a["expected_recovery"], 18, 9 * model.ASLEEP_SHARE)
     assert model.fit({k: days[k] for k in list(days)[:20]}) is None  # too little data
+
+
+def test_recovery_target_gives_max_strain_day_before(client, monkeypatch):
+    from server import model, coach, main
+    m = {"a": 30.0, "b": 0.3, "c": -2.0, "d": 5.0, "usual_sleep_hours": 7.0}
+    # 70 = 30 + 0.3*60 - 2*s + 5*8  ->  s = 9
+    assert model.max_strain(m, 70, 60, 8) == 9.0
+    assert model.max_strain(m, 99, 20, 5) == 0.0  # not reachable: rest
+    lim = model.strain_limits(m, {"2026-12-12": 70}, {"2026-12-11": {"recovery": 60}})
+    assert lim[0]["day_before"] == "2026-12-11" and lim[0]["max_strain_day_before"] == 9.0
+    plan = {"plan": [{"date": "2026-12-11", "weekday": "Fri", "target_strain": 8, "bedtime": "22:00", "wake_time": "07:00"},
+                     {"date": "2026-12-12", "weekday": "Sat", "target_strain": 6, "bedtime": "22:00", "wake_time": "07:00"}]}
+    out = model.fill_plan(plan, m, {"2026-12-10": {"recovery": 60, "strain": 10}}, {"2026-12-12": 70})
+    fri, sat = out["plan"]
+    assert sat["target_recovery"] == 70 and fri["max_strain_for_target"]["target"] == 70
+    assert fri["max_strain_for_target"]["max_strain"] == model.max_strain(m, 70, fri["expected_recovery"], 9 * model.ASLEEP_SHARE)
+    # and the limits reach the coach
+    client.put("/api/targets/2026-11-26", json={"recovery": 75})
+    seen = {}
+    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], plan=[])
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (seen.update(ctx) or fake, "claude-opus-5-5"))
+    client.post("/api/coach", json={"date": "2026-11-24"})
+    assert seen["strain_limits_for_my_targets"][0]["target_date"] == "2026-11-26"

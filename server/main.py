@@ -444,12 +444,15 @@ def _build_plan(date: str) -> dict:
     context["my_training_profile"] = training_profile()
     recovery_model = model.fit(data.days)
     context["my_recovery_model"] = recovery_model
+    context["strain_limits_for_my_targets"] = model.strain_limits(
+        recovery_model, context["my_recovery_targets"], data.days)
     try:
         plan, used_model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     # The expected recovery per day comes from my own recovery model, not from Claude.
-    plan_json = model.fill_plan(_with_macros(plan.model_dump()), recovery_model, data.days)
+    plan_json = model.fill_plan(_with_macros(plan.model_dump()), recovery_model, data.days,
+                               context["my_recovery_targets"])
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
                         (req.date, now_local(), used_model, json.dumps(plan_json)))

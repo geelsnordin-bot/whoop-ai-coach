@@ -92,6 +92,34 @@ def predict(m: dict, recovery_today: float, strain_today: float, sleep_tonight: 
     return round(_predict([m["a"], m["b"], m["c"], m["d"]], [recovery_today, strain_today, sleep_tonight]))
 
 
+def max_strain(m: dict, target: float, recovery_day_before: float, sleep_night_before: float) -> float | None:
+    """The model turned around: the highest strain on the day before a target that still
+    gives the target recovery. None when strain does not lower recovery in my data."""
+    if m["c"] >= 0:
+        return None
+    s = (target - m["a"] - m["b"] * recovery_day_before - m["d"] * sleep_night_before) / m["c"]
+    return round(max(0.0, min(21.0, s)), 1)
+
+
+def strain_limits(m: dict | None, targets: dict, days: dict, sleep_hours: float = 8.0) -> list[dict]:
+    """Before the plan exists: for each recovery target, the max strain on the day before,
+    assuming {sleep_hours} h of sleep and, for that day's own recovery, the real number if it is
+    known, else my average recovery over all history."""
+    if not m or not targets:
+        return []
+    recs = [r["recovery"] for r in days.values() if r.get("recovery") is not None]
+    avg_rec = sum(recs) / len(recs) if recs else 50
+    out = []
+    for t_date, target in sorted(targets.items()):
+        before = (_date.fromisoformat(t_date) - timedelta(days=1)).isoformat()
+        rec = (days.get(before) or {}).get("recovery")
+        assumed = rec if rec is not None else avg_rec
+        out.append({"target_date": t_date, "target_recovery": target, "day_before": before,
+                    "max_strain_day_before": max_strain(m, target, assumed, sleep_hours),
+                    "assumes_recovery_day_before": round(assumed), "assumes_sleep_hours": sleep_hours})
+    return out
+
+
 def hours_in_bed(bedtime: str | None, wake_time: str | None) -> float | None:
     try:
         b = datetime.strptime(bedtime, "%H:%M")
@@ -102,7 +130,7 @@ def hours_in_bed(bedtime: str | None, wake_time: str | None) -> float | None:
     return h + 24 if h <= 0 else h
 
 
-def fill_plan(plan: dict, m: dict | None, days: dict) -> dict:
+def fill_plan(plan: dict, m: dict | None, days: dict, targets: dict | None = None) -> dict:
     """Put the model's expected recovery on each plan day, chaining day after day:
     the morning of each day follows from the day before (its recovery, its planned strain)
     and the planned night (bedtime the evening before, wake-up time that morning)."""
@@ -129,4 +157,24 @@ def fill_plan(plan: dict, m: dict | None, days: dict) -> dict:
         if strain is None:
             strain = (days.get(day["date"]) or {}).get("strain")
         prev = (day["expected_recovery"], strain, day.get("bedtime"))
+    _limits_on_plan(plan, m, targets or {})
     return plan
+
+
+def _limits_on_plan(plan: dict, m: dict | None, targets: dict) -> None:
+    """On the day before each recovery target: the max strain that still reaches it, from that
+    day's expected recovery and the planned night."""
+    days_ = plan.get("plan", [])
+    for i, day in enumerate(days_):
+        t = targets.get(day["date"])
+        if t is not None:
+            day["target_recovery"] = t
+        if not m or i == 0 or t is None:
+            continue
+        before = days_[i - 1]
+        if before.get("expected_recovery") is None:
+            continue
+        in_bed = hours_in_bed(before.get("bedtime"), day.get("wake_time"))
+        sleep = in_bed * ASLEEP_SHARE if in_bed else m["usual_sleep_hours"]
+        before["max_strain_for_target"] = {"date": day["date"], "weekday": day.get("weekday"), "target": t,
+                                           "max_strain": max_strain(m, t, before["expected_recovery"], sleep)}

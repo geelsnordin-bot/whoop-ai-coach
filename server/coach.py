@@ -120,8 +120,11 @@ session and his recovery. Rest days get a low strain (about 4-8). "my_recovery_m
 on his own days: recovery tomorrow = a + b x recovery today + c x strain today + d x hours of sleep \
 tonight. The app computes "expected_recovery" for every plan day with it from your target_strain and \
 bed/wake times, so leave expected_recovery empty. Use the model to choose strains and bedtimes that reach \
-his recovery targets (e.g. lower strain or earlier bed the day before a target). If the model is null \
-(too little data), say so in data_gaps.
+his recovery targets (e.g. lower strain or earlier bed the day before a target). \
+"strain_limits_for_my_targets" is the model turned around: for each target, the highest strain on the day \
+before that still reaches it (assuming 8 h sleep). Keep target_strain on that day at or below it, and build \
+the days before so his recovery is not far below the assumed number; if the limit is very low (under about 6), \
+plan rest that day and say the target is hard to reach. If the model is null (too little data), say so in data_gaps.
 - This is a training plan only. Do NOT give meals, macros, a shopping list or food advice: he logs \
 his food separately in the app.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
