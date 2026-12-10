@@ -242,3 +242,4 @@ th { font-size: 13px; }
 .combo-list li { padding: 11px 12px; cursor: pointer; font-size: 15px; }
 .combo-list li.active, .combo-list li:hover { background: #1f2a1f; color: #16ec06; }
 .combo-list li.none { cursor: default; font-size: 13px; }
+.linkbtn { background: none; border: 0; padding: 0 0 0 8px; color: #16ec06; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }

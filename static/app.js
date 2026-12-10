@@ -666,6 +666,10 @@ async function loadSettings() {
   const pf = ["goal", "equipment", "experience", "injuries", "cardio"];
   pf.forEach((k) => ($("#p-" + k).value = prof[k] || ""));
   $("#p-min").value = prof.session_minutes ?? "";
+  $("#p-gym-photos").onclick = () => {
+    $("#p-equipment").value = prof.gym_from_photos;
+    toast("Filled in from your gym photos. Check it, then press Save.");
+  };
   $("#p-save").onclick = async () => {
     const body = Object.fromEntries(pf.map((k) => [k, $("#p-" + k).value]));
     body.session_minutes = $("#p-min").value ? +$("#p-min").value : null;

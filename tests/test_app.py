@@ -241,7 +241,7 @@ def test_gym_and_cardio_on_one_day(client):
 
 
 def test_training_profile_reaches_the_coach(client):
-    assert client.get("/api/profile").json()["equipment"] == ""
+    assert "power rack" in client.get("/api/profile").json()["equipment"]  # default: my gym from the photos
     body = {"goal": "stronger for rugby", "equipment": "squat rack, dumbbells", "experience": "squat 140x5",
             "injuries": "", "cardio": "treadmill", "session_minutes": 75}
     assert client.put("/api/profile", json=body).status_code == 200
@@ -380,3 +380,11 @@ def test_status_has_asset_version_and_steak_cuts(client):
     from server import nutrition
     lean = nutrition.FOODS["Steak, lean (sirloin / biefstuk, cooked)"]["per100"]
     assert lean[2] < nutrition.FOODS["Steak, ribeye (cooked, with fat)"]["per100"][2]
+
+
+def test_gym_from_photos_is_used_when_equipment_empty(client):
+    prof = client.get("/api/profile").json()
+    assert "power rack" in prof["equipment"] and prof["gym_from_photos"] == prof["equipment"]
+    client.put("/api/profile", json={"equipment": "only dumbbells"})
+    prof = client.get("/api/profile").json()
+    assert prof["equipment"] == "only dumbbells" and "power rack" in prof["gym_from_photos"]
