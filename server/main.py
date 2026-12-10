@@ -28,7 +28,7 @@ def _load_env(path: Path) -> None:
 
 _load_env(APP_DIR / ".env")
 
-from . import analysis, coach, db, demo_data, whoop  # noqa: E402
+from . import analysis, coach, db, demo_data, nutrition, whoop  # noqa: E402
 
 from contextlib import asynccontextmanager  # noqa: E402
 
@@ -120,6 +120,7 @@ def status():
         "timezone": timezone(),
         "timezones": TIMEZONES,
         "food_regions": FOOD_REGIONS,
+        "macro_targets": nutrition.table(routine()["weight_kg"]),
         "routine": routine(),
         "sync_due": sync_due(),
     }
@@ -380,16 +381,24 @@ def make_plan(req: CoachRequest):
     context = data.coach_context(req.date, start_today=req.date == today())
     context["my_routine"] = routine()
     context["my_training_profile"] = training_profile()
+    context["my_macro_targets"] = nutrition.table(context["my_routine"]["weight_kg"])
     try:
         plan, model = coach.make_plan(context, db.get_setting("language", "English"), db.get_season())
     except coach.CoachError as e:
         raise HTTPException(503, str(e))
     with db.session() as c:
         cur = c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?) RETURNING id",
-                        (req.date, now_local(), model,
-                         plan.model_dump_json()))
+                        (req.date, now_local(), model, json.dumps(_with_macros(plan.model_dump()))))
         pid = cur.fetchone()["id"]
     return _plan_out(db.rows("SELECT * FROM plans WHERE id = ?", (pid,))[0])
+
+
+def _with_macros(plan: dict) -> dict:
+    """Put the exact macro targets on each plan day (computed here, not by Claude)."""
+    weight = routine()["weight_kg"]
+    for day in plan["plan"]:
+        day["macros"] = nutrition.targets(weight, day["type"])
+    return plan
 
 
 @app.get("/api/coach/context/{date}")
@@ -397,7 +406,8 @@ def coach_context(date: str):
     """Exactly what Claude receives (handy for the presentation and debugging)."""
     _check_date(date)
     return {**analysis.Data().coach_context(date, start_today=date == today()), "my_routine": routine(),
-            "my_training_profile": training_profile()}
+            "my_training_profile": training_profile(),
+            "my_macro_targets": nutrition.table(routine()["weight_kg"])}
 
 
 @app.get("/api/plans")

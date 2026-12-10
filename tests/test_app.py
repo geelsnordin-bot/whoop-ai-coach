@@ -295,4 +295,22 @@ def test_meals_follow_where_i_live(client):
     ctx = client.get("/api/coach/context/2026-11-24").json()["my_routine"]
     assert ctx["food_region"] == "Korea" and ctx["food_notes"] == "no fish"
     from server import coach
-    assert "제육볶음" in coach.system_prompt("offseason") and "GS25" in coach.system_prompt("offseason")
+    prompt = coach.system_prompt("offseason")
+    assert "NOT want Korean dishes" in prompt and "Coupang" in prompt
+
+
+def test_macro_targets_from_weight_and_day_type(client, monkeypatch):
+    from server import coach, main, nutrition
+    assert client.get("/api/status").json()["macro_targets"] == {}
+    client.put("/api/settings", json={"weight_kg": 90})
+    t = client.get("/api/status").json()["macro_targets"]
+    assert t["gym"] == {"protein_g": 180, "carbs_g": 405, "fat_g": 81, "kcal": 3070}
+    assert t["rest"]["carbs_g"] < t["gym"]["carbs_g"] < t["gym+cardio"]["carbs_g"]
+    assert client.get("/api/coach/context/2026-11-24").json()["my_macro_targets"]["rest"]["protein_g"] == 180
+    # Every saved plan day gets the exact targets for its type, computed by the app.
+    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], shopping_list=["Eggs 30 (Coupang)"],
+                           plan=[coach.PlanDay(date="2026-11-25", weekday="Wed", type="rest", title="Rest", details="d",
+                                               bedtime="22:30", wake_time="07:00")])
+    monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
+    p = client.post("/api/coach", json={"date": "2026-11-24"}).json()
+    assert p["plan"][0]["macros"] == nutrition.targets(90, "rest") and p["shopping_list"] == ["Eggs 30 (Coupang)"]
