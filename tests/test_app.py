@@ -364,3 +364,11 @@ def test_many_foods_and_my_own_product(client):
     assert client.post("/api/foods", json={"name": "Bad", "protein": 80, "carbs": 30, "fat": 10}).status_code == 400
     day = client.post("/api/food/2026-11-24", json={"food": "CU spicy chicken breast", "grams": 200}).json()
     assert day["totals"]["protein"] == 46
+
+
+def test_coach_prompt_has_research_guidelines():
+    from server import coach
+    for season in ("rugby", "offseason"):
+        text = coach.system_prompt(season)
+        assert "Research guidelines" in text and "Schoenfeld" in text
+    assert "principles" in coach.CoachPlan.model_fields

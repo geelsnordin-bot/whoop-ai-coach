@@ -118,6 +118,25 @@ use it daily until 15 Dec and fix the worst problem each week.
 The coach request turns on Anthropic's server-side fallback (`fallbacks: "default"`): if
 the model declines a request for a safety reason, the API retries it on a fallback model.
 
+### Science behind the coach
+
+The coach prompt has a short block of evidence-based defaults. Nordin's own WHOOP data comes
+first when it clearly disagrees. Each plan shows which principles it used under
+"🔬 Why this plan (research)".
+
+| Topic | Guideline in the prompt | Source |
+|---|---|---|
+| Training volume | ~10–20 hard sets per muscle per week, ≥ 2 sessions per muscle | Schoenfeld, Ogborn & Krieger (2017), *J Sports Sci* 35(11); ACSM (2009) Progression models, *Med Sci Sports Exerc* 41(3):687–708 |
+| Intensity | Strength 3–6 reps ~80–90% 1RM, muscle 6–12 reps, 1–3 reps in reserve | ACSM (2009); Helms et al. (2016), *Strength Cond J* 38(4) |
+| Deload | Lighter week every 4–6 weeks or when recovery stays low | Bell et al. (2023), *Sports Med Open* 9:87 (Delphi consensus) |
+| Gym + cardio same day | Compatible for strength/muscle, interference mainly on explosive power; key session first, ~6 h between hard legs and intervals | Schumann et al. (2022), *Sports Med* 52:601–612; Robineau et al. (2016), *J Strength Cond Res* 30(3) |
+| HRV-guided training | Lower intensity when HRV is clearly below baseline | Plews et al. (2013), *Sports Med* 43:773–781; Javaloyes et al. (2019), *Int J Sports Physiol Perform* 14(1) |
+| Sleep | 7–9 h, regular times, more before/after hard days | Walsh et al. (2021), *Br J Sports Med* 55:356–368 |
+| Protein | 1.6–2.2 g/kg/day, 20–40 g every 3–4 h | Jäger et al. (2017), *J Int Soc Sports Nutr* 14:20; Kerksick et al. (2017), *J Int Soc Sports Nutr* 14:33 |
+| Carbohydrates | 3–5 g/kg light days, 5–7 g/kg hard days | Thomas, Erdman & Burke (2016), *Med Sci Sports Exerc* 48(3):543–568 |
+
+The coach gives general training and food advice; it is not a doctor or dietitian.
+
 ### Project structure
 
 | Path | What |

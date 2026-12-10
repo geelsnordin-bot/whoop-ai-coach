@@ -223,9 +223,11 @@ function planHtml(plan) {
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
   const shop = plan.shopping_list && plan.shopping_list.length
     ? `<details class="meals"><summary>🛒 Shopping list (${plan.shopping_list.length})</summary><ul>${plan.shopping_list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
+  const sci = plan.principles && plan.principles.length
+    ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
-    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${shop}${gaps}
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${sci}${shop}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 

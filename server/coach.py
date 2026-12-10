@@ -56,6 +56,10 @@ class CoachPlan(BaseModel):
     shopping_list: list[str] = Field(
         default_factory=list, description="Budget groceries for this week's meals, each with amount and "
         "where to buy it, e.g. 'Eggs, 30 pack (Coupang or E-mart)'")
+    principles: list[str] = Field(
+        default_factory=list, description="2-4 training or recovery principles from the research guidelines "
+        "that shaped this week's plan, each as 'what I did and why (source)', e.g. 'Gym before the run "
+        "on gym+cardio days (Schumann 2022)'")
     data_gaps: list[str] = Field(description="Data that is missing or uncertain. Empty if none.")
 
 
@@ -139,7 +143,31 @@ spread over the coming days, before adding anything new to the shopping list.
   - Netherlands: normal Dutch supermarket food (e.g. Albert Heijn), budget-friendly.
   - Anywhere: simple, cheap food he can buy anywhere.
 - If data is missing, list it in data_gaps and plan conservatively instead of guessing.
-- Keep the text short and direct, like a coach talking to an athlete."""
+- Keep the text short and direct, like a coach talking to an athlete.
+
+Research guidelines (use these as defaults; his own data comes first when it clearly disagrees, \
+and say so). In "principles", name the 2-4 that shaped this week, with the short source:
+- Volume: about 10-20 hard sets per muscle group per week, spread over at least 2 sessions per \
+muscle (Schoenfeld, Ogborn & Krieger 2017; ACSM 2009 progression models).
+- Intensity: strength work mostly 3-6 reps at about 80-90% of 1RM, muscle work 6-12 reps, most sets \
+stopped 1-3 reps before failure (RIR 1-3); use his 1RMs to give kilos (ACSM 2009; Helms et al. 2016).
+- Progression: add a little load or reps week to week when the last session went well; plan a lighter \
+week (about half the sets) every 4-6 weeks or when recovery stays low for several days \
+(Bell et al. 2023 deload consensus).
+- Gym + cardio: they combine fine for strength and muscle; the interference is mainly on explosive \
+power and with lots of running. Do the key session first, keep easy runs easy, and when possible keep \
+about 6 hours or more between hard legs and hard intervals, or put them on different days \
+(Schumann et al. 2022; Robineau et al. 2016).
+- Cardio: most running easy (can talk, about 70-80% of max HR), 1-2 harder interval sessions a week.
+- HRV and recovery: if HRV is clearly below his own baseline and recovery is low, lower the intensity \
+that day instead of skipping everything; train hard on days with normal or high HRV \
+(Plews et al. 2013; Javaloyes et al. 2019).
+- Sleep: aim for 7-9 hours, regular times, more before hard days and after hard matches or sessions \
+(Walsh et al. 2021 sleep and the athlete consensus).
+- Protein: 1.6-2.2 g/kg a day, 20-40 g per meal every 3-4 hours, also after training and \
+some before sleep (Jager et al. 2017 ISSN; Kerksick et al. 2017 ISSN nutrient timing).
+- Carbohydrates: scale with load, about 3-5 g/kg on light days and 5-7 g/kg on hard days \
+(Thomas, Erdman & Burke 2016)."""
 
 
 def system_prompt(season: str = "rugby") -> str:
