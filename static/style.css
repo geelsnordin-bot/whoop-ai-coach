@@ -243,3 +243,12 @@ th { font-size: 13px; }
 .combo-list li.active, .combo-list li:hover { background: #1f2a1f; color: #16ec06; }
 .combo-list li.none { cursor: default; font-size: 13px; }
 .linkbtn { background: none; border: 0; padding: 0 0 0 8px; color: #16ec06; font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+
+/* coach card: target + sleep -> how hard I can train today */
+.coach-inputs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.coach-inputs label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9a9a9a; flex: 1 1 120px; }
+.coach-inputs input { width: 100%; }
+.limit-line { font-size: 14px; margin: 4px 0 10px; line-height: 1.4; }
+.limit-line b { color: #16ec06; }
+#model-card table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+#model-card th, #model-card td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #222; }

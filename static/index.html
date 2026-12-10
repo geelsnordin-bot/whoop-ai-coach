@@ -60,7 +60,13 @@
           <div class="eyebrow">Coach</div>
           <button class="btn primary" id="ask-coach">Make my plan</button>
         </div>
-        <div id="coach-body" class="muted">Ask the coach for a plan based on this day and your own similar days.</div>
+        <div class="coach-inputs">
+          <label>Recovery I want tomorrow<input id="c-target" type="number" min="1" max="99" inputmode="numeric" placeholder="%"></label>
+          <label>Bed tonight<input id="c-bed" type="time"></label>
+          <label>Up tomorrow<input id="c-wake" type="time"></label>
+        </div>
+        <div id="c-limit" class="limit-line"></div>
+        <div id="coach-body" class="muted">Fill in the recovery you want tomorrow and when you sleep, then press Make my plan: a training plan for today that stays under that strain.</div>
       </div>
 
       <div class="card" id="food-card">
@@ -129,6 +135,7 @@
     <!-- TRENDS -->
     <section id="tab-trends" class="tab" hidden>
       <div class="card" id="strain-summary"></div>
+      <div class="card" id="model-card"></div>
       <div class="seg" id="range">
         <button data-n="14">14 d</button><button data-n="30" class="on">30 d</button><button data-n="90">90 d</button>
       </div>

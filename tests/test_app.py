@@ -500,10 +500,25 @@ def test_recovery_target_gives_max_strain_day_before(client, monkeypatch):
     fri, sat = out["plan"]
     assert sat["target_recovery"] == 70 and fri["max_strain_for_target"]["target"] == 70
     assert fri["max_strain_for_target"]["max_strain"] == model.max_strain(m, 70, fri["expected_recovery"], 9 * model.ASLEEP_SHARE)
-    # and the limits reach the coach
-    client.put("/api/targets/2026-11-26", json={"recovery": 75})
+
+
+
+def test_daily_plan_from_target_and_planned_sleep(client, monkeypatch):
+    from server import coach, main, model
+    # the test "today" is 2026-11-24, so the plan is for today and the target is for 25 Nov
     seen = {}
-    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], plan=[])
+    day = coach.PlanDay(date="2026-11-24", weekday="Tue", type="gym", title="Upper", details="d",
+                        bedtime="22:30", wake_time="07:30", target_strain=10)
+    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], plan=[day, day])
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (seen.update(ctx) or fake, "claude-opus-5-5"))
-    client.post("/api/coach", json={"date": "2026-11-24"})
-    assert seen["strain_limits_for_my_targets"][0]["target_date"] == "2026-11-26"
+    body = {"date": "2026-11-24", "target_tomorrow": 70, "bedtime": "22:30", "wake_time": "07:30"}
+    assert client.post("/api/coach", json={**body, "bedtime": "10pm"}).status_code == 400
+    p = client.post("/api/coach", json=body).json()
+    lim = seen["today_limit"]
+    assert lim["target_tomorrow"] == 70 and lim["planned_sleep_hours"] == round(9 * model.ASLEEP_SHARE, 1)
+    m = seen["my_recovery_model"]
+    assert lim["max_strain"] == model.max_strain(m, 70, lim["recovery_today"], lim["planned_sleep_hours"])
+    assert len(p["plan"]) == 1 and p["today_limit"] == lim and p["tomorrow"]["date"] == "2026-11-25"
+    assert client.get("/api/day/2026-11-24").json() is not None
+    rm = client.get("/api/recovery-model/2026-11-24").json()
+    assert rm["target_tomorrow"] == 70 and rm["plan_day"] == "2026-11-24" and len(rm["evidence"]) == 5

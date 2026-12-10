@@ -28,8 +28,12 @@ def pairs(days: dict) -> list[tuple[list[float], float]]:
             continue
         x = [row.get("recovery"), row.get("strain"), nxt.get("sleep_hours")]
         y = nxt.get("recovery")
-        if None not in x and y is not None:
-            out.append(([float(v) for v in x], float(y)))
+        if None in x or y is None:
+            continue
+        # leave out days where the strap was (mostly) not worn or the sleep was not tracked well
+        if x[1] < 2 or not 3 <= x[2] <= 13:
+            continue
+        out.append(([float(v) for v in x], float(y)))
     return out
 
 
@@ -86,6 +90,24 @@ def fit(days: dict) -> dict | None:
                      f"hour of sleep by {coef[3]:+.1f}%. Fitted on all {len(data)} day pairs in my history; typical error "
                      f"±{mae:.0f}% on the newest days."),
     }
+
+
+STRAIN_BINS = [(0, 8), (8, 11), (11, 14), (14, 17), (17, 22)]
+
+
+def evidence(days: dict) -> list[dict]:
+    """What really happened in my history: next-morning recovery after each strain range.
+    Lets me check the model against my own experience."""
+    data = pairs(days)
+    out = []
+    for lo, hi in STRAIN_BINS:
+        ys = [y for x, y in data if lo <= x[1] < hi]
+        ups = [y - x[0] for x, y in data if lo <= x[1] < hi]
+        out.append({"strain": f"{lo}-{hi if hi < 22 else 21}", "days": len(ys),
+                    "avg_next_recovery": round(sum(ys) / len(ys)) if ys else None,
+                    "avg_change": round(sum(ups) / len(ups)) if ups else None,
+                    "share_green_next": round(100 * sum(y >= 67 for y in ys) / len(ys)) if ys else None})
+    return out
 
 
 def predict(m: dict, recovery_today: float, strain_today: float, sleep_tonight: float) -> int:
