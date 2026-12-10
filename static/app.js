@@ -270,8 +270,24 @@ async function askCoach() {
   $("#coach-body").className = "muted";
   $("#coach-body").innerHTML = `<span class="spinner"></span>Comparing this day with your past weeks and writing your plan…`;
   try {
-    const plan = await api("/api/coach", { method: "POST", body: { date: state.date } });
-    renderPlan(plan);
+    const { job } = await api("/api/coach/start", { method: "POST", body: { date: state.date } });
+    const started = Date.now();
+    let misses = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 3000));
+      let st;
+      try {
+        st = await api("/api/coach/job/" + job);
+        misses = 0;
+      } catch (e) {
+        // a short network hiccup (phone screen off, switching wifi) should not lose the plan
+        if (/No connection/.test(e.message) && ++misses < 20) continue;
+        throw e;
+      }
+      if (st.status === "done") { renderPlan(st.plan); break; }
+      if (st.status === "error") throw new Error(st.error);
+      if (Date.now() - started > 10 * 60 * 1000) throw new Error("The coach took too long. Try again.");
+    }
   } catch (e) {
     $("#coach-body").innerHTML = `<div class="gaps"><b>The coach could not answer.</b><br>${esc(e.message)}</div>`;
   } finally {
