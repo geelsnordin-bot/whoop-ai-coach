@@ -320,9 +320,19 @@ function attachCombo(input, onPick) {
     list.hidden = true;
     onPick && onPick();
   };
-  input.addEventListener("focus", () => { input.select(); show(); });
+  // On a phone or iPad the keyboard covers the bottom half: move the field up so the list fits above it
+  const fitAboveKeyboard = () => {
+    const vv = window.visualViewport;
+    const r = list.getBoundingClientRect();
+    if (!list.hidden && vv && r.bottom > vv.height) input.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  input.addEventListener("focus", () => { input.select(); show(); setTimeout(fitAboveKeyboard, 350); });
   input.addEventListener("input", () => { show(); onPick && onPick(); });
-  input.addEventListener("blur", () => setTimeout(() => { list.hidden = true; }, 150));
+  // Close only on a tap outside the field and the list (not on blur: on iPad, touching the list to
+  // scroll it closes the keyboard and blurs the field).
+  document.addEventListener("pointerdown", (e) => {
+    if (!list.hidden && !input.parentElement.contains(e.target)) list.hidden = true;
+  });
   input.addEventListener("keydown", (e) => {
     if (list.hidden) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -334,11 +344,10 @@ function attachCombo(input, onPick) {
       pick(active >= 0 ? active : 0);
     } else if (e.key === "Escape") list.hidden = true;
   });
-  // pointerdown + preventDefault keeps the keyboard/focus, so the tap is not lost on touch screens
-  list.addEventListener("pointerdown", (e) => {
+  // "click" only fires for a real tap, not when the finger moves to scroll the list
+  list.addEventListener("click", (e) => {
     const li = e.target.closest("li[data-i]");
     if (!li) return;
-    e.preventDefault();
     pick(Number(li.dataset.i));
     input.blur();
   });
