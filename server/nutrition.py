@@ -35,7 +35,7 @@ def table(weight_kg: float | None) -> dict:
 
 
 # Common foods, easy to buy in Korea (and most places), per 100 g / 100 ml.
-# Standard nutrition values (USDA-style), rounded. (protein, carbs, fat); piece = grams of one piece.
+# Standard nutrition values, rounded, based on USDA FoodData Central (fdc.nal.usda.gov). (protein, carbs, fat); piece = grams of one piece.
 FOODS = {
     # grains, bread, potatoes
     "Cooked white rice": {"per100": (2.7, 28, 0.3)},
@@ -59,6 +59,10 @@ FOODS = {
     "Chicken thigh (cooked, no skin)": {"per100": (26, 0, 10.9)},
     "Turkey breast (cooked)": {"per100": (29, 0, 2)},
     "Lean beef (cooked)": {"per100": (26, 0, 10)},
+    # steaks, cooked, from USDA FoodData Central (rounded): the cut matters a lot for fat
+    "Steak, lean (sirloin / biefstuk, cooked)": {"per100": (30, 0, 6)},
+    "Steak, tenderloin (cooked)": {"per100": (29, 0, 8)},
+    "Steak, ribeye (cooked, with fat)": {"per100": (24, 0, 20)},
     "Beef mince 10% fat (cooked)": {"per100": (26, 0, 11)},
     "Pork loin (cooked, lean)": {"per100": (27, 0, 6)},
     "Pork belly (cooked)": {"per100": (14, 0, 53)},

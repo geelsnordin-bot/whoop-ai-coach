@@ -107,6 +107,7 @@ def status():
     sources = {r["source"] for r in db.rows("SELECT DISTINCT source FROM days")}
     return {
         "mode": "whoop" if "whoop" in sources else "demo",
+        "asset_version": ASSET_VERSION,
         "today": today(),
         "latest_date": data.latest_date(),
         "days_count": len(data.days),

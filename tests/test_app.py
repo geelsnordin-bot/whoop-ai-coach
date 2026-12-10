@@ -372,3 +372,11 @@ def test_coach_prompt_has_research_guidelines():
         text = coach.system_prompt(season)
         assert "Research guidelines" in text and "Schoenfeld" in text
     assert "principles" in coach.CoachPlan.model_fields
+
+
+def test_status_has_asset_version_and_steak_cuts(client):
+    st = client.get("/api/status").json()
+    assert st["asset_version"] and f"app.js?v={st['asset_version']}" in client.get("/").text
+    from server import nutrition
+    lean = nutrition.FOODS["Steak, lean (sirloin / biefstuk, cooked)"]["per100"]
+    assert lean[2] < nutrition.FOODS["Steak, ribeye (cooked, with fat)"]["per100"][2]
