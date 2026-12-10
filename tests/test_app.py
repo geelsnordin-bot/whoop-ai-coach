@@ -87,11 +87,11 @@ def test_coach_saves_plan(client, monkeypatch):
                                                run=coach.Run(distance_km=5, pace_min_per_km="6:00", max_hr=145,
                                                              kind="easy run"), details="Easy.",
                                                bedtime="22:45", wake_time="07:00",
-                                               meals=[coach.Meal(time="12:30", name="Lunch", what="Rice, chicken")])])
+                                               target_strain=9.5, expected_recovery=70)])
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-22"}).json()
     assert p["headline"] == "Easy run tomorrow" and p["plan"][0]["run"]["distance_km"] == 5
-    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["meals"][0]["name"] == "Lunch"
+    assert p["plan"][0]["bedtime"] == "22:45" and p["plan"][0]["target_strain"] == 9.5 and p["plan"][0]["expected_recovery"] == 70
     client.patch(f"/api/plans/{p['id']}", json={"rating": -1, "feedback": "too easy"})
     assert client.get("/api/day/2026-11-22").json()["plan"]["feedback"] == "too easy"
 
@@ -203,7 +203,7 @@ def test_routine_for_sleep_and_meals(client):
     assert client.get("/api/coach/context/2026-11-24").json()["my_routine"]["wake_time"] == "06:30"
     from server import coach
     prompt = coach.system_prompt("offseason")
-    assert "bedtime" in prompt and "Meals" in prompt
+    assert "bedtime" in prompt and "Do NOT give meals" in prompt
 
 
 def test_plan_starts_today_for_today(client):
@@ -296,7 +296,8 @@ def test_meals_follow_where_i_live(client):
     assert ctx["food_region"] == "Korea" and ctx["food_notes"] == "no fish"
     from server import coach
     prompt = coach.system_prompt("offseason")
-    assert "NOT want Korean dishes" in prompt and "Coupang" in prompt
+    # food is no longer part of the plan; it is in the Food card ("What should I still eat?")
+    assert "training plan only" in prompt and "Coupang" not in prompt and "target_strain" in prompt
 
 
 def test_macro_targets_from_weight_and_day_type(client, monkeypatch):
@@ -306,14 +307,14 @@ def test_macro_targets_from_weight_and_day_type(client, monkeypatch):
     t = client.get("/api/status").json()["macro_targets"]
     assert t["gym"] == {"protein_g": 180, "carbs_g": 405, "fat_g": 81, "kcal": 3070}
     assert t["rest"]["carbs_g"] < t["gym"]["carbs_g"] < t["gym+cardio"]["carbs_g"]
-    assert client.get("/api/coach/context/2026-11-24").json()["my_macro_targets"]["rest"]["protein_g"] == 180
     # Every saved plan day gets the exact targets for its type, computed by the app.
-    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[], shopping_list=["Eggs 30 (Coupang)"],
+    fake = coach.CoachPlan(readiness="green", headline="h", insight="i", data_gaps=[],
                            plan=[coach.PlanDay(date="2026-11-25", weekday="Wed", type="rest", title="Rest", details="d",
                                                bedtime="22:30", wake_time="07:00")])
     monkeypatch.setattr(main.coach, "make_plan", lambda ctx, lang, season: (fake, "claude-opus-5-5"))
     p = client.post("/api/coach", json={"date": "2026-11-24"}).json()
-    assert p["plan"][0]["macros"] == nutrition.targets(90, "rest") and p["shopping_list"] == ["Eggs 30 (Coupang)"]
+    assert p["plan"][0]["macros"] == nutrition.targets(90, "rest")
+    assert "shopping_list" not in p and "food_at_home" not in client.get("/api/coach/context/2026-11-24").json()
 
 
 def test_food_log_shows_what_is_left_today(client, monkeypatch):
@@ -344,7 +345,8 @@ def test_food_at_home_reaches_the_coach(client):
             "other": "kimchi"}
     assert client.put("/api/pantry", json=body).status_code == 200
     assert client.put("/api/pantry", json={"items": {"Pizza": 100}}).status_code == 400
-    home = client.get("/api/coach/context/2026-11-24").json()["food_at_home"]
+    from server import main, nutrition
+    home = nutrition.pantry_list(main.get_pantry())  # goes to "What should I still eat?"
     assert {"food": "Chicken breast (cooked / ready pack)", "grams": 800} in home
     assert {"food": "kimchi", "grams": None} in home
 
@@ -413,3 +415,41 @@ def test_plan_runs_as_a_job_so_phones_do_not_time_out(client, monkeypatch):
         time.sleep(0.05)
     assert st == {"status": "error", "error": "no key"}
     assert client.post("/api/coach/start", json={"date": "1999-01-01"}).status_code == 400
+
+
+def test_cut_off_answer_gives_a_readable_error(monkeypatch):
+    import pytest
+    from server import coach
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+
+    class Final:
+        def __init__(self, stop, bad=False):
+            self.stop_reason, self.model, self._bad = stop, "claude-opus-5-5", bad
+
+        @property
+        def parsed_output(self):
+            if self._bad:
+                coach.CoachPlan.model_validate_json('{"readiness": "gre')  # raises ValidationError
+            return "ok"
+
+    def fake_client(final):
+        class Stream:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def get_final_message(self): return final
+
+        class Client:
+            class beta:
+                class messages:
+                    @staticmethod
+                    def stream(**kw):
+                        assert kw["max_tokens"] == 64000
+                        return Stream()
+        return lambda: Client()
+
+    for final in (Final("end_turn", bad=True), Final("max_tokens")):
+        monkeypatch.setattr(coach.anthropic, "Anthropic", fake_client(final))
+        with pytest.raises(coach.CoachError, match="cut off"):
+            coach.make_plan({}, "English", "offseason")
+    monkeypatch.setattr(coach.anthropic, "Anthropic", fake_client(Final("end_turn")))
+    assert coach.make_plan({}, "English", "offseason") == ("ok", "claude-opus-5-5")

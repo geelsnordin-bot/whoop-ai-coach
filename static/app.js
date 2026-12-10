@@ -222,25 +222,19 @@ function planHtml(plan) {
       let extra = "";
       if (p.bedtime || p.wake_time)
         extra += `<div class="sleep-line">😴 Bed ${esc(p.bedtime || "–")} · up ${esc(p.wake_time || "–")}</div>`;
-      if (p.macros)
-        extra += `<div class="sleep-line">🍽 ${p.macros.protein_g} g protein · ${p.macros.carbs_g} g carbs · ${p.macros.fat_g} g fat · ~${p.macros.kcal} kcal</div>`;
-      if (p.meals && p.meals.length)
-        extra += `<details class="meals"><summary>🍽 Meals (${p.meals.length})</summary><ul>${p.meals
-          .map((m) => `<li><b>${esc(m.time)}</b> ${esc(m.name)}: ${esc(m.what)}${m.protein_g != null
-            ? ` <span class="muted">(P ${Math.round(m.protein_g)} · C ${Math.round(m.carbs_g ?? 0)} · F ${Math.round(m.fat_g ?? 0)})</span>` : ""}</li>`).join("")}</ul></details>`;
+      if (p.target_strain != null || p.expected_recovery != null)
+        extra += `<div class="sleep-line">🎯 Strain ${p.target_strain != null ? esc(String(p.target_strain)) : "–"} · expected recovery ${p.expected_recovery != null ? esc(String(p.expected_recovery)) + "%" : "–"}</div>`;
       return `<div class="plan-day"><div class="when">${esc(p.weekday).toUpperCase()}<span>${fmtDate(p.date, { day: "numeric", month: "short" })}</span></div>
         <div><div class="what ${typeClass(p.type)}">${esc(p.title)}</div>${what}<div class="det">${esc(p.details)}</div>${extra}</div></div>`;
     })
     .join("");
   const gaps = plan.data_gaps && plan.data_gaps.length
     ? `<div class="gaps"><b>Missing or uncertain data</b><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></div>` : "";
-  const shop = plan.shopping_list && plan.shopping_list.length
-    ? `<details class="meals"><summary>🛒 Shopping list (${plan.shopping_list.length})</summary><ul>${plan.shopping_list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   const sci = plan.principles && plan.principles.length
     ? `<details class="meals"><summary>🔬 Why this plan (research)</summary><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : "";
   return `<p class="headline"><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>
     <p class="insight">${esc(plan.insight)}</p>
-    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${sci}${shop}${gaps}
+    ${plan.target_check ? `<p class="insight"><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : ""}${days}${sci}${gaps}
     <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p>`;
 }
 
