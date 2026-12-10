@@ -413,3 +413,41 @@ def test_plan_runs_as_a_job_so_phones_do_not_time_out(client, monkeypatch):
         time.sleep(0.05)
     assert st == {"status": "error", "error": "no key"}
     assert client.post("/api/coach/start", json={"date": "1999-01-01"}).status_code == 400
+
+
+def test_cut_off_answer_gives_a_readable_error(monkeypatch):
+    import pytest
+    from server import coach
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+
+    class Final:
+        def __init__(self, stop, bad=False):
+            self.stop_reason, self.model, self._bad = stop, "claude-opus-5-5", bad
+
+        @property
+        def parsed_output(self):
+            if self._bad:
+                coach.CoachPlan.model_validate_json('{"readiness": "gre')  # raises ValidationError
+            return "ok"
+
+    def fake_client(final):
+        class Stream:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def get_final_message(self): return final
+
+        class Client:
+            class beta:
+                class messages:
+                    @staticmethod
+                    def stream(**kw):
+                        assert kw["max_tokens"] == 64000
+                        return Stream()
+        return lambda: Client()
+
+    for final in (Final("end_turn", bad=True), Final("max_tokens")):
+        monkeypatch.setattr(coach.anthropic, "Anthropic", fake_client(final))
+        with pytest.raises(coach.CoachError, match="cut off"):
+            coach.make_plan({}, "English", "offseason")
+    monkeypatch.setattr(coach.anthropic, "Anthropic", fake_client(Final("end_turn")))
+    assert coach.make_plan({}, "English", "offseason") == ("ok", "claude-opus-5-5")

@@ -182,12 +182,15 @@ class CoachError(Exception):
 
 
 def _ask(system: str, user: str, output_format, effort: str, max_tokens: int = 16000):
-    """One structured call to Claude; turns API problems into a readable CoachError."""
+    """One structured call to Claude; turns API problems into a readable CoachError.
+
+    Streams the answer: a full week plan (with Claude's thinking) can need tens of thousands
+    of tokens, and streaming keeps such a long request from timing out."""
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise CoachError("ANTHROPIC_API_KEY is not set. Add it to the .env file and restart the app.")
     client = anthropic.Anthropic()
     try:
-        response = client.beta.messages.parse(
+        with client.beta.messages.stream(
             model=MODEL,
             max_tokens=max_tokens,
             system=system,
@@ -197,7 +200,9 @@ def _ask(system: str, user: str, output_format, effort: str, max_tokens: int = 1
             fallbacks="default",
             messages=[{"role": "user", "content": user}],
             output_format=output_format,
-        )
+        ) as stream:
+            response = stream.get_final_message()
+            parsed = response.parsed_output if response.stop_reason != "max_tokens" else None
     except anthropic.AuthenticationError as e:
         raise CoachError("The Anthropic API key is invalid.") from e
     except anthropic.RateLimitError as e:
@@ -206,18 +211,20 @@ def _ask(system: str, user: str, output_format, effort: str, max_tokens: int = 1
         raise CoachError(f"Claude API error ({e.status_code}): {e.message}") from e
     except anthropic.APIConnectionError as e:
         raise CoachError("Could not reach the Claude API. Check your internet connection.") from e
+    except ValueError as e:  # pydantic ValidationError: the JSON was cut off or malformed
+        raise CoachError("Claude's answer was cut off or incomplete. Try again.") from e
 
     if response.stop_reason == "refusal":
         raise CoachError("Claude declined to answer this request.")
-    if response.stop_reason == "max_tokens" or response.parsed_output is None:
+    if response.stop_reason == "max_tokens" or parsed is None:
         raise CoachError("Claude's answer was cut off. Try again.")
-    return response.parsed_output, response.model
+    return parsed, response.model
 
 
 def make_plan(context: dict, language: str = "English", season: str = "rugby") -> tuple[CoachPlan, str]:
     user = (f"Write my plan. Answer in {language}.\n\n"
             f"<whoop_data>\n{json.dumps(context, indent=1, default=str)}\n</whoop_data>")
-    return _ask(system_prompt(season), user, CoachPlan, effort="high")
+    return _ask(system_prompt(season), user, CoachPlan, effort="high", max_tokens=64000)
 
 
 # ---- food log -------------------------------------------------------------------
