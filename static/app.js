@@ -622,6 +622,64 @@ $("#pantry-save").onclick = async () => {
   toast("Saved what you have at home");
 };
 
+// ---------- weekly shopping at E-Mart ----------
+const won = (n) => "₩" + Math.round(n).toLocaleString("en-US");
+const SHOP_GROUP = { protein: "Protein", carbs: "Carbs", veg: "Vegetables", fruit: "Fruit", fat: "Fats" };
+
+async function makeShopList(budget) {
+  const out = $("#shop-out");
+  out.innerHTML = `<p class="muted">Making your list…</p>`;
+  try {
+    const r = await api("/api/shopping" + (budget ? `?budget=${budget}` : ""));
+    $("#shop-budget").value = r.budget;
+    out.innerHTML = shopHtml(r);
+  } catch (err) {
+    out.innerHTML = `<div class="gaps">${esc(err.message)}</div>`;
+  }
+}
+
+function shopHtml(r) {
+  const cov = (m) => `${r.coverage[m]}%`;
+  const types = r.days.map((d) => d.type).reduce((a, t) => ({ ...a, [t]: (a[t] || 0) + 1 }), {});
+  const head = r.fits
+    ? `<b>${won(r.total)}</b> of ${won(r.budget)} <span class="muted">(${won(r.left)} left)</span>`
+    : `<b class="tag bad">${won(r.total)}</b> is over your ${won(r.budget)} budget`;
+  let rows = "", group = "";
+  for (const it of r.items) {
+    if (it.group !== group) {
+      group = it.group;
+      rows += `<tr><th colspan="3">${SHOP_GROUP[group]}</th></tr>`;
+    }
+    rows += `<tr><td>${it.count} × ${esc(it.name)}${it.keeps ? ` <span class="muted">· lasts 2+ weeks</span>` : ""}</td>
+      <td class="num muted">${it.protein} g P</td><td class="num">${won(it.cost)}</td></tr>`;
+  }
+  const short = r.scale < 1
+    ? `<div class="gaps">Your budget covers about ${cov("protein")} of your protein and ${cov("carbs")} of your carbs this week. Everything would cost about <b>${won(r.min_budget_full)}</b>. Protein is kept as high as possible.</div>`
+    : "";
+  const extras = r.extras.length
+    ? `<div class="gaps">Money left? Good extras: <ul>${r.extras.map((e) => `<li>${esc(e.name)} <span class="muted">${won(e.price)}</span></li>`).join("")}</ul></div>`
+    : "";
+  const home = r.at_home.length ? `<p class="muted">Already counted from Food at home: ${r.at_home.map((h) => `${esc(h.food)} ${Math.round(h.grams)} g`).join(", ")}.</p>` : "";
+  return `<p>${head}</p>
+    <p class="muted">Next 7 days: ${Object.entries(types).map(([t, n]) => `${n}× ${esc(t)}`).join(", ")}.
+      Per day you need about ${r.need_day.protein} g protein, ${r.need_day.carbs} g carbs, ${r.need_day.fat} g fat.
+      This list gives ${cov("protein")} protein, ${cov("carbs")} carbs, ${cov("fat")} fat of the week.</p>
+    ${short}${home}
+    <div class="table-wrap"><table class="todo"><tbody>${rows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td></td><td class="num"><b>${won(r.total)}</b></td></tr></tfoot></table></div>
+    ${extras}
+    <p class="muted">${esc(r.price_note)} Cheapest protein per gram is bought first.</p>`;
+}
+
+$("#shop-make").onclick = () => {
+  const b = +$("#shop-budget").value;
+  if (!b || b < 10000) { toast("Give a budget of at least 10,000 won"); return; }
+  makeShopList(b);
+};
+$("#shop-card").addEventListener("toggle", (e) => {
+  if (e.target.open && !$("#shop-out").innerHTML) makeShopList();
+});
+
 // ---------- trends ----------
 function css(v) {
   return getComputedStyle(document.documentElement).getPropertyValue(v).trim();

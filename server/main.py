@@ -29,7 +29,7 @@ def _load_env(path: Path) -> None:
 
 _load_env(APP_DIR / ".env")
 
-from . import analysis, coach, db, demo_data, history, model, nutrition, whoop  # noqa: E402
+from . import analysis, coach, db, demo_data, history, model, nutrition, shopping, whoop  # noqa: E402
 
 from contextlib import asynccontextmanager  # noqa: E402
 
@@ -746,6 +746,22 @@ def put_pantry(p: Pantry):
     data = {"items": items, "other": p.other.strip()[:300]}
     db.set_setting("pantry", data)
     return data
+
+
+@app.get("/api/shopping")
+def shopping_list(budget: Optional[int] = None):
+    """What to buy at E-Mart this week for my budget (won), from my macro targets for the next 7 days."""
+    if budget is None:
+        budget = db.get_setting("shopping_budget") or 100000
+    elif not 10000 <= budget <= 2000000:
+        raise HTTPException(400, "budget must be between 10,000 and 2,000,000 won")
+    else:
+        db.set_setting("shopping_budget", budget)
+    weight = routine()["weight_kg"]
+    if not weight:
+        raise HTTPException(400, "Set your weight in Settings first, then the list can match your macros")
+    days = shopping.week_days(today(), db.get_schedule(), db.get_season())
+    return shopping.make_list(budget, weight, days, get_pantry())
 
 
 @app.get("/api/food/{date}")

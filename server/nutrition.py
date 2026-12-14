@@ -65,6 +65,7 @@ FOODS = {
     "Steak, ribeye (cooked, with fat)": {"per100": (24, 0, 20)},
     "Beef mince 10% fat (cooked)": {"per100": (26, 0, 11)},
     "Pork loin (cooked, lean)": {"per100": (27, 0, 6)},
+    "Pork front leg (apdari, cooked)": {"per100": (24, 0, 14)},
     "Pork belly (cooked)": {"per100": (14, 0, 53)},
     "Ham (sliced)": {"per100": (18, 1.5, 4)},
     "Canned tuna (in water, drained)": {"per100": (25, 0, 1)},
