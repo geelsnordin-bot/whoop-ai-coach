@@ -5,57 +5,89 @@ How it works, in plain steps (no AI, so it is the same every time and easy to ex
 2. Take off what I already have at home (Food at home, only items with grams).
 3. Fruit and vegetables first: about 2 kg vegetables and 1.5 kg fruit a week, cheapest per kg.
 4. Protein: buy the packs with the lowest price per gram of protein until protein is covered.
-5. Carbohydrates: same, lowest price per gram of carbs.
+5. Carbohydrates: same, lowest price per gram of carbs. When one pack is enough to close
+   the last gap, the cheapest such pack is taken instead.
 6. Fat: top up with the cheapest fat per gram if still short.
 Protein is cut last when the budget is small. Every pack has a maximum per week so the list stays varied (not 6 kg of tofu).
 If the list costs more than the budget, the targets are scaled down step by step until it fits,
 and the app says how much of my needs the list covers.
 
-Prices are ESTIMATES of regular E-Mart prices in December 2026, from emart.ssg.com / ssg.com
-listings and news about E-Mart prices. Real prices change every week (sales, 1+1 deals).
+Prices come from the E-Mart online mall (emart.ssg.com), one link and check date per pack.
+Real prices change every week (sales, 1+1 deals), so update PACKS now and then.
 """
 from . import nutrition
 
-PRICE_NOTE = ("Prices are estimates of regular E-Mart prices (Dec 2026, from emart.ssg.com and news). "
-              "Sales and 1+1 deals change them every week.")
+PRICE_NOTE = ("Prices are from the E-Mart online mall (emart.ssg.com); tap an item to see its page and the date it was "
+              "checked. Store prices, sales and 1+1 deals can differ from week to week.")
 
 # One row per pack you can put in the cart.
 # food = name in nutrition.FOODS, grams = edible/cooked grams of that food the pack gives,
 # max = most packs per week (variety), group = protein / carbs / veg / fruit / fat.
+# Each price was looked up on the E-Mart online mall (emart.ssg.com) on the date in "checked":
+# url = the product page or the E-Mart category page where the price is listed.
+# Two items come from SSG.COM (E-Mart's parent online shop) because the E-Mart page would not load.
+# food = name in nutrition.FOODS, grams = edible/cooked grams of that food the pack gives,
+# max = most packs per week (variety), group = protein / carbs / veg / fruit / fat.
 PACKS = [
     # protein
-    {"name": "Eggs, 30 pack (특란 30구)", "food": "Egg", "grams": 1500, "price": 7980, "max": 2, "group": "protein"},
-    {"name": "Frozen chicken breast 2 kg (냉동 닭가슴살)", "food": "Chicken breast (cooked / ready pack)", "grams": 1500, "price": 17980, "max": 1, "group": "protein"},
-    {"name": "Fresh chicken breast 500 g (닭가슴살)", "food": "Chicken breast (cooked / ready pack)", "grams": 375, "price": 8480, "max": 2, "group": "protein"},
-    {"name": "Tofu 400 g (두부)", "food": "Tofu (firm)", "grams": 400, "price": 980, "max": 4, "group": "protein"},
-    {"name": "Milk 2.3 L (우유)", "food": "Milk (whole)", "grams": 2300, "price": 6280, "max": 2, "group": "protein"},
-    {"name": "Pork front leg 1 kg (앞다리살)", "food": "Pork front leg (apdari, cooked)", "grams": 750, "price": 17800, "max": 1, "group": "protein"},
-    {"name": "Canned tuna 150 g x 4 (참치캔)", "food": "Canned tuna (in oil, drained)", "grams": 440, "price": 10980, "max": 1, "group": "protein"},
-    {"name": "Greek yogurt 400 g (그릭요거트)", "food": "Greek yogurt (plain)", "grams": 400, "price": 5980, "max": 2, "group": "protein"},
+    {"name": "No Brand frozen chicken breast 1 kg (닭가슴살)", "food": "Chicken breast (cooked / ready pack)", "grams": 750, "price": 7980, "max": 2, "group": "protein",
+     "url": "E1000018651130", "checked": "2026-12-10"},
+    {"name": "Eggs, 30 pack XL (파머스픽 특란 30구)", "food": "Egg", "grams": 1500, "price": 9980, "max": 2, "group": "protein",
+     "url": "E1000220072503", "checked": "2026-12-14", "sale": "7,984 on sale"},
+    {"name": "Tofu 400 g (5K프라이스 맛있는 두부)", "food": "Tofu (firm)", "grams": 400, "price": 980, "max": 4, "group": "protein",
+     "url": "C6000213169", "checked": "2026-09-19"},
+    {"name": "Milk 2.3 L (피코크 에이클래스 우유)", "food": "Milk (whole)", "grams": 2300, "price": 6280, "max": 2, "group": "protein",
+     "url": "C6000213536", "checked": "2026-12-14"},
+    {"name": "Plain yogurt 450 g (No Brand)", "food": "Yogurt (plain, regular)", "grams": 450, "price": 2480, "max": 2, "group": "protein",
+     "url": "E1000028430818", "checked": "2026-11-25"},
+    {"name": "Canned tuna 150 g x 3 (동원 라이트스탠다드)", "food": "Canned tuna (in oil, drained)", "grams": 330, "price": 7980, "max": 1, "group": "protein",
+     "url": "E0000008380625", "checked": "2026-11-02"},
+    {"name": "Pork front leg 500 g (앞다리살 제육용)", "food": "Pork front leg (apdari, cooked)", "grams": 375, "price": 9900, "max": 1, "group": "protein",
+     "url": "https://www.ssg.com/item/itemView.ssg?itemId=1000026777703", "checked": "2026-12-14"},
     # carbohydrates
-    {"name": "Rice 4 kg (쌀)", "food": "Cooked white rice", "grams": 10800, "price": 16980, "max": 1, "group": "carbs", "keeps": True},
-    {"name": "Oatmeal 800 g (오트밀)", "food": "Oats (dry)", "grams": 800, "price": 6480, "max": 2, "group": "carbs", "keeps": True},
-    {"name": "Pasta 500 g (No Brand)", "food": "Pasta (cooked)", "grams": 1150, "price": 1980, "max": 3, "group": "carbs"},
-    {"name": "Sweet potatoes 1.5 kg (고구마)", "food": "Sweet potato (cooked)", "grams": 1350, "price": 8980, "max": 1, "group": "carbs"},
-    {"name": "Potatoes 1 kg (감자)", "food": "Potato (boiled)", "grams": 900, "price": 4980, "max": 1, "group": "carbs"},
-    {"name": "Bread 400 g (식빵)", "food": "White bread", "grams": 400, "price": 2980, "max": 1, "group": "carbs"},
-    {"name": "Instant rice 210 g x 12 (햇반)", "food": "Instant rice bowl (hetbahn, 210 g)", "grams": 2520, "price": 13980, "max": 1, "group": "carbs"},
+    {"name": "Rice 5 kg (새청무쌀)", "food": "Cooked white rice", "grams": 13500, "price": 20060, "max": 1, "group": "carbs", "keeps": True,
+     "url": "C6000215156", "checked": "2026-12-14"},
+    {"name": "Quaker oatmeal 1 kg (퀘이커 오트밀)", "food": "Oats (dry)", "grams": 1000, "price": 9000, "max": 1, "group": "carbs", "keeps": True,
+     "url": "E2097000937748", "checked": "2026-12-08"},
+    {"name": "No Brand pasta (linguine) 500 g", "food": "Pasta (cooked)", "grams": 1150, "price": 1580, "max": 3, "group": "carbs",
+     "url": "E1000042865867", "checked": "2026-11-03"},
+    {"name": "Sweet potatoes 1.5 kg (친환경 고구마)", "food": "Sweet potato (cooked)", "grams": 1350, "price": 6980, "max": 1, "group": "carbs",
+     "url": "C6000213172", "checked": "2026-12-14"},
+    {"name": "Potatoes 1.5 kg (감자 박스)", "food": "Potato (boiled)", "grams": 1350, "price": 4980, "max": 1, "group": "carbs",
+     "url": "C6000213172", "checked": "2026-12-14"},
+    {"name": "Hetbahn instant rice 210 g x 12 (햇반)", "food": "Instant rice bowl (hetbahn, 210 g)", "grams": 2520, "price": 14280, "max": 1, "group": "carbs",
+     "url": "E1000011940006", "checked": "2026-11-26"},
     # vegetables
-    {"name": "Frozen mixed vegetables 1 kg", "food": "Frozen mixed vegetables", "grams": 1000, "price": 5980, "max": 2, "group": "veg"},
-    {"name": "Onions 1.5 kg (양파)", "food": "Onion", "grams": 1400, "price": 4480, "max": 1, "group": "veg"},
-    {"name": "Broccoli, 1 head (브로콜리)", "food": "Broccoli", "grams": 300, "price": 2980, "max": 2, "group": "veg"},
-    {"name": "Carrots 1 kg (당근)", "food": "Carrot", "grams": 900, "price": 3980, "max": 1, "group": "veg"},
-    {"name": "Spinach 300 g (시금치)", "food": "Spinach", "grams": 280, "price": 2480, "max": 1, "group": "veg"},
+    {"name": "Frozen broccoli 1 kg (팜피아)", "food": "Broccoli", "grams": 1000, "price": 4400, "max": 2, "group": "veg",
+     "url": "C6000213207", "checked": "2026-10-05"},
+    {"name": "Onions 1.8 kg net (양파)", "food": "Onion", "grams": 1700, "price": 3980, "max": 1, "group": "veg",
+     "url": "C6000213175", "checked": "2026-10-03"},
+    {"name": "Carrots 1 kg (흙당근)", "food": "Carrot", "grams": 900, "price": 4680, "max": 1, "group": "veg",
+     "url": "C6000213215", "checked": "2026-10-03"},
+    {"name": "Broccoli, 1 head (브로콜리)", "food": "Broccoli", "grams": 300, "price": 3480, "max": 2, "group": "veg",
+     "url": "C6000213207", "checked": "2026-10-05"},
     # fruit
-    {"name": "Bananas, 1 bunch ~1.2 kg (바나나)", "food": "Banana", "grams": 800, "price": 4980, "max": 2, "group": "fruit"},
-    {"name": "Mandarins 1.5 kg (감귤)", "food": "Orange / mandarin", "grams": 1200, "price": 9980, "max": 1, "group": "fruit"},
-    {"name": "Apples 1.5 kg (사과)", "food": "Apple", "grams": 1300, "price": 14980, "max": 1, "group": "fruit"},
-    {"name": "Frozen berries 1 kg", "food": "Berries (frozen)", "grams": 1000, "price": 11980, "max": 1, "group": "fruit"},
+    {"name": "Bananas 1.2 kg (필리핀산 바나나)", "food": "Banana", "grams": 800, "price": 4480, "max": 2, "group": "fruit",
+     "url": "C6000213139", "checked": "2026-09-24"},
+    {"name": "Jeju mandarins 5 kg box (노지감귤)", "food": "Orange / mandarin", "grams": 4000, "price": 10000, "max": 1, "group": "fruit", "keeps": True,
+     "url": "C6000213119", "checked": "2026-10-14"},
+    {"name": "Mini apples 1.5 kg (미니 사과)", "food": "Apple", "grams": 1300, "price": 6980, "max": 1, "group": "fruit",
+     "url": "C6000213116", "checked": "2026-10-07"},
+    {"name": "No Brand frozen blueberries 1.3 kg", "food": "Berries (frozen)", "grams": 1300, "price": 8980, "max": 1, "group": "fruit", "keeps": True,
+     "url": "https://emart.ssg.com/item/itemDtl.ssg?itemId=1000020992610", "checked": "2026-12-14"},
     # fat
-    {"name": "Peanut butter 462 g", "food": "Peanut butter", "grams": 462, "price": 7480, "max": 1, "group": "fat", "keeps": True},
-    {"name": "Olive oil 500 ml", "food": "Olive oil", "grams": 460, "price": 9980, "max": 1, "group": "fat", "keeps": True},
-    {"name": "Mixed nuts 400 g", "food": "Mixed nuts", "grams": 400, "price": 9980, "max": 1, "group": "fat", "keeps": True},
+    {"name": "No Brand peanut butter 340 g", "food": "Peanut butter", "grams": 340, "price": 3480, "max": 1, "group": "fat", "keeps": True,
+     "url": "E1000020024794", "checked": "2026-12-14"},
+    {"name": "No Brand olive oil 1 L", "food": "Olive oil", "grams": 920, "price": 13980, "max": 1, "group": "fat", "keeps": True,
+     "url": "C6000215346", "checked": "2026-10-16"},
+    {"name": "No Brand mixed nuts 800 g", "food": "Mixed nuts", "grams": 800, "price": 9980, "max": 1, "group": "fat", "keeps": True,
+     "url": "E1000014595969", "checked": "2026-12-14"},
 ]
+for _p in PACKS:  # short codes above: E = E-Mart product page, C = E-Mart category page
+    if _p["url"][0] == "E":
+        _p["url"] = "https://emart.ssg.com/item/itemView.ssg?itemId=" + _p["url"][1:]
+    elif _p["url"][0] == "C":
+        _p["url"] = "https://emart.ssg.com/disp/category.ssg?dispCtgId=" + _p["url"][1:]
 
 VEG_G, FRUIT_G = 2000, 1500   # per week, at full budget
 MACROS = ("protein", "carbs", "fat")
@@ -136,7 +168,10 @@ def _fill(need: dict, have: dict, scale: float) -> list[dict]:
             options = [p for p in packs if room(p)]
             if not options:
                 break
-            add(options[0])
+            # if one pack closes the gap, take the cheapest such pack (no 1 L oil for a 150 g gap)
+            gap = goal[macro] - got[macro]
+            closing = [p for p in options if _macros(p)[i] >= gap]
+            add(min(closing, key=lambda p: p["price"]) if closing else options[0])
 
     # trim: drop the most expensive packs we do not need (big packs can overshoot)
     by_price = sorted((p for p in PACKS if p["group"] in MACROS), key=lambda p: -p["price"])
@@ -182,7 +217,7 @@ def make_list(budget: int, weight_kg: float, days: list[dict], pantry: dict | No
             got[m] += v * n
         items.append({"name": p["name"], "group": p["group"], "count": n, "price": p["price"], "cost": cost,
                       "protein": round(mac[0] * n), "carbs": round(mac[1] * n), "fat": round(mac[2] * n),
-                      "keeps": bool(p.get("keeps")), "won_per_g_protein": round(p["price"] / mac[0]) if mac[0] >= 5 else None})
+                      "keeps": bool(p.get("keeps")), "url": p["url"], "checked": p["checked"], "sale": p.get("sale"), "won_per_g_protein": round(p["price"] / mac[0]) if mac[0] >= 5 else None})
     order = {"protein": 0, "carbs": 1, "veg": 2, "fruit": 3, "fat": 4}
     items.sort(key=lambda it: (order[it["group"]], -it["cost"]))
 
@@ -209,16 +244,16 @@ def _extras(left: int, cart: list[dict], protein_first: bool = False) -> list[di
     """Money left: good extras, cheapest first, that still fit in the budget.
     When the list could not cover everything, protein comes first."""
     count = {c["pack"]["name"]: c["n"] for c in cart}
-    names = ["Broccoli, 1 head (브로콜리)", "Spinach 300 g (시금치)", "Greek yogurt 400 g (그릭요거트)",
-             "Frozen berries 1 kg", "Mixed nuts 400 g", "Canned tuna 150 g x 4 (참치캔)", "Apples 1.5 kg (사과)"]
+    names = ["Broccoli, 1 head (브로콜리)", "Plain yogurt 450 g (No Brand)", "Mini apples 1.5 kg (미니 사과)",
+             "No Brand frozen blueberries 1.3 kg", "No Brand mixed nuts 800 g", "Canned tuna 150 g x 3 (동원 라이트스탠다드)"]
     if protein_first:
-        names = ["Tofu 400 g (두부)", "Eggs, 30 pack (특란 30구)", "Milk 2.3 L (우유)", "Canned tuna 150 g x 4 (참치캔)",
-                 "Fresh chicken breast 500 g (닭가슴살)"] + names
+        names = ["Tofu 400 g (5K프라이스 맛있는 두부)", "Eggs, 30 pack XL (파머스픽 특란 30구)", "Milk 2.3 L (피코크 에이클래스 우유)",
+                 "No Brand frozen chicken breast 1 kg (닭가슴살)"] + names
     out = []
     for name in names:
         p = next(p for p in PACKS if p["name"] == name)
         if count.get(name, 0) < p["max"] and p["price"] <= left:
-            out.append({"name": name, "price": p["price"]})
+            out.append({"name": name, "price": p["price"], "url": p["url"]})
             count[name] = count.get(name, 0) + 1
             left -= p["price"]
     return out
