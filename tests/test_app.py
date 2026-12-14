@@ -569,3 +569,44 @@ def test_old_database_gets_the_new_signal_columns(tmp_path, monkeypatch):
     with sqlite3.connect(path) as c:
         cols = {r[1] for r in c.execute("PRAGMA table_info(days)")}
     assert {"respiratory_rate", "spo2", "skin_temp"} <= cols
+
+
+def test_log_past_food_afterwards(client):
+    # 2026-11-24 is "today" in the tests: fill in a day I forgot.
+    chicken = "Chicken breast (cooked / ready pack)"
+    day = client.post("/api/food/2026-11-20", json={"food": chicken, "grams": 200, "time": "13:15"}).json()
+    assert day["date"] == "2026-11-20" and day["eaten"][0]["time"] == "13:15"
+    day = client.post("/api/food/2026-11-20", json={"food": chicken, "grams": 100}).json()
+    assert day["eaten"][1]["time"] is None   # a past day without a time: unknown, not "now"
+    assert client.get("/api/food/2026-11-24").json()["eaten"] == []
+    assert client.post("/api/food/2026-11-25", json={"food": chicken, "grams": 100}).status_code == 400
+    # fix the amount afterwards: macros scale with it
+    e = day["eaten"][0]
+    day = client.patch(f"/api/food/entry/{e['id']}", json={"grams": 100, "time": "12:30"}).json()
+    assert day["totals"]["protein"] == 62 and day["eaten"][0]["time"] == "12:30"
+    # same food as that day on another day, in one tap
+    day = client.post("/api/food/2026-11-21/copy", json={"from_date": "2026-11-20"}).json()
+    assert len(day["eaten"]) == 2 and day["totals"]["protein"] == 62
+    assert client.post("/api/food/2026-11-22/copy", json={"from_date": "2026-11-01"}).status_code == 400
+
+
+def test_log_past_training_afterwards(client):
+    w = client.post("/api/workouts", json={"date": "2026-11-23", "tag": "gym", "time": "18:00", "minutes": 75,
+                                           "note": "bench 100x5"}).json()
+    assert w["source"] == "manual" and w["start"] == "2026-11-23T18:00:00" and w["end_time"] == "2026-11-23T19:15:00"
+    assert any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
+    assert client.get("/api/day/2026-11-23").json()["day"]["type"].startswith("gym")
+    # the food target for that past day follows what I did
+    client.put("/api/settings", json={"weight_kg": 90})
+    assert client.get("/api/food/2026-11-23").json()["day_type"] in ("gym", "gym+cardio")
+    st = {d["date"]: d for d in client.get("/api/log-status?n=7").json()}
+    assert st["2026-11-23"]["sessions"] >= 1 and st["2026-11-18"]["food_entries"] == 0 and "2026-11-25" not in st
+    assert client.post("/api/workouts", json={"date": "2026-11-23", "tag": "golf"}).status_code == 400
+    assert client.post("/api/workouts", json={"date": "2026-11-30", "tag": "gym"}).status_code == 400
+    # only my own sessions can be deleted; demo reset keeps them
+    whoop_id = next(x["id"] for x in client.get("/api/workouts").json() if x["source"] != "manual")
+    assert client.delete(f"/api/workouts/{whoop_id}").status_code == 400
+    client.post("/api/demo/reset")
+    assert any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
+    assert client.delete(f"/api/workouts/{w['id']}").status_code == 200
+    assert not any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())

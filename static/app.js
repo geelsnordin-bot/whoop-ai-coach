@@ -53,7 +53,8 @@ const typeClass = (t) => (t === "gym+cardio" ? "t-combo" : "t-" + String(t).spli
 
 // ---------- tabs ----------
 function showTab() {
-  const [name, query] = (location.hash.slice(1) || "today").split("?");
+  let [name, query] = (location.hash.slice(1) || "today").split("?");
+  if (name === "workouts") name = "log";   // old link
   const tab = $("#tab-" + name) ? name : "today";
   $$(".tab").forEach((s) => (s.hidden = s.id !== "tab-" + tab));
   $$(".tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
@@ -62,7 +63,7 @@ function showTab() {
   if (params.get("synced")) toast("WHOOP data synced");
   if (tab === "today") loadDay();
   if (tab === "trends") loadTrends();
-  if (tab === "workouts") loadWorkouts();
+  if (tab === "log") loadLog();
   if (tab === "plans") loadPlans();
   if (tab === "settings") loadSettings();
 }
@@ -84,9 +85,9 @@ async function loadStatus() {
   state.status = await api("/api/status");
   reloadIfNewVersion();
   const b = $("#mode-badge");
-  b.textContent = state.status.mode === "whoop" ? "● WHOOP live" : "Demo data";
+  b.textContent = state.status.mode === "whoop" ? "WHOOP synced" : "Demo data";
   b.classList.toggle("live", state.status.mode === "whoop");
-  $("#sched-label").textContent = state.status.season === "offseason" ? "(my training week · off-season)" : "(rugby schedule)";
+  $("#sched-label").textContent = state.status.season === "offseason" ? "· training week" : "· rugby schedule";
   if (!state.date) state.date = state.status.latest_date || state.status.today;
 }
 
@@ -94,13 +95,17 @@ async function loadStatus() {
 async function loadDay() {
   const date = state.date;
   $("#day-picker").value = date;
-  $("#next-day").disabled = date >= state.status.latest_date;
+  $("#next-day").disabled = date >= lastDay();
+  $("#day-picker").max = lastDay();
+  $("#past-banner").hidden = date >= state.status.today;
+  $("#past-text").textContent = `Past day: what you add is saved on ${fmtDate(date)}.`;
   const d = await api("/api/day/" + date);
   const day = d.day;
   const isLatest = date === state.status.latest_date;
   $("#day-title").textContent = fmtDate(date, { weekday: "long", day: "numeric", month: "long" });
   const sub = [];
-  if (isLatest) sub.push("latest");
+  if (date === state.status.today) sub.push("today");
+  else if (isLatest) sub.push("latest WHOOP data");
   if (day.yesterday.type === "match") sub.push("day after match");
   else if (day.type !== "rest") sub.push(typeLabel(day.type) + " day");
   $("#day-sub").textContent = sub.join(" · ");
@@ -146,20 +151,28 @@ async function loadDay() {
   renderPlan(d.plan, d.data_gaps);
   loadLimit();
   loadFood();
+  loadTraining();
   renderSimilar(d.similar_days);
   renderHardDays(d.after_hard_days);
   $("#day-note").value = day.note || "";
+  if (state.scrollTo) {
+    $(state.scrollTo).scrollIntoView({ block: "start" });
+    state.scrollTo = null;
+  }
 }
 
 function targetBadge(t) {
   if (!t) return "";
-  const mark = t.met == null ? "" : t.met ? " ✓" : " ✗";
   const cls = t.met == null ? "" : t.met ? "hit" : "miss";
-  return `<span class="tg ${cls}" title="Target ${t.target}%">🎯${t.target}${mark}</span>`;
+  const word = t.met == null ? "goal" : t.met ? "goal met" : "goal missed";
+  return `<span class="tg ${cls}" title="Recovery goal ${t.target}% (${word})">≥${t.target}</span>`;
 }
 
+// The last day I can open: today (to log it), or the latest WHOOP day if that is later.
+const lastDay = () => [state.status.today, state.status.latest_date].filter(Boolean).sort().pop();
+
 function setDate(date) {
-  if (state.status.latest_date && date > state.status.latest_date) return;
+  if (date > lastDay()) return;
   state.date = date;
   loadDay();
 }
@@ -221,25 +234,25 @@ function planHtml(plan) {
   const ex = p.exercises && p.exercises.length
     ? `<table class="todo"><tbody>${p.exercises.map((e) => `<tr><td>${esc(e.name)}</td><td class="num">${e.sets}×${esc(e.reps)}</td><td class="muted">${esc(e.load || "")}</td></tr>`).join("")}</tbody></table>` : "";
   const run = p.run
-    ? `<div class="todo-run">🏃 ${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>` : "";
+    ? `<div class="todo-run"><span class="muted">Run</span> ${p.run.distance_km} km · ${esc(p.run.pace_min_per_km)} /km${p.run.max_hr ? ` · HR under ${p.run.max_hr}` : ""} <span class="muted">(${esc(p.run.kind)})</span></div>` : "";
   const nums = [
     p.target_strain != null ? `<div><span>Strain today</span><b>${esc(String(p.target_strain))}</b>${maxS != null ? `<small>max ${maxS}</small>` : ""}</div>` : "",
-    tm && tm.expected_recovery != null ? `<div><span>Recovery tomorrow</span><b>${tm.expected_recovery}%</b>${tm.target != null ? `<small>goal ${tm.target}% ${tm.expected_recovery >= tm.target ? "✅" : ""}</small>` : ""}</div>` : "",
+    tm && tm.expected_recovery != null ? `<div><span>Recovery tomorrow</span><b>${tm.expected_recovery}%</b>${tm.target != null ? `<small>goal ${tm.target}%${tm.expected_recovery >= tm.target ? " · on track" : ""}</small>` : ""}</div>` : "",
     p.bedtime || p.wake_time ? `<div><span>Sleep</span><b>${esc(p.bedtime || "–")}</b><small>up ${esc(p.wake_time || "–")}</small></div>` : "",
   ].join("");
   const why = [
     `<p><span class="chip ${ZONE[plan.readiness]}">${ZONE_LABEL[plan.readiness]}</span> ${esc(plan.headline)}</p>`,
     `<p>${esc(plan.insight)}</p>`,
-    plan.target_check ? `<p><b>🎯 Targets:</b> ${esc(plan.target_check)}</p>` : "",
-    plan.recovery_model && plan.recovery_model.in_words ? `<p>📈 ${esc(plan.recovery_model.in_words)}</p>` : "",
-    plan.principles && plan.principles.length ? `<p><b>🔬 Research</b></p><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "",
+    plan.target_check ? `<p><b>Goals:</b> ${esc(plan.target_check)}</p>` : "",
+    plan.recovery_model && plan.recovery_model.in_words ? `<p><b>Model:</b> ${esc(plan.recovery_model.in_words)}</p>` : "",
+    plan.principles && plan.principles.length ? `<p><b>Research</b></p><ul>${plan.principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "",
     plan.data_gaps && plan.data_gaps.length ? `<p><b>Missing data</b></p><ul>${plan.data_gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : "",
   ].join("");
   return `<div class="today-plan">
     <div class="tp-title ${typeClass(p.type)}">${esc(p.title)}</div>
     <div class="tp-nums">${nums}</div>
     ${ex}${run}
-    ${p.details ? `<p class="tp-tip">💡 ${esc(p.details)}</p>` : ""}
+    ${p.details ? `<p class="tp-tip">${esc(p.details)}</p>` : ""}
     <details class="tp-why"><summary>Why this plan?</summary>${why}
       <p class="muted small">Made ${esc(plan.created_at.replace("T", " "))} · ${esc(plan.model || "")}</p></details>
   </div>`;
@@ -247,8 +260,8 @@ function planHtml(plan) {
 
 function feedbackHtml(plan) {
   return `<div class="feedback">
-    <button class="btn ${plan.rating === 1 ? "on" : ""}" data-rate="1">👍 Useful</button>
-    <button class="btn ${plan.rating === -1 ? "on" : ""}" data-rate="-1">👎 Wrong</button>
+    <button class="btn ${plan.rating === 1 ? "on" : ""}" data-rate="1">Useful</button>
+    <button class="btn ${plan.rating === -1 ? "on" : ""}" data-rate="-1">Not right</button>
     <input type="text" class="fb-text" placeholder="What was wrong? (logged for weekly fixes)" value="${esc(plan.feedback || "")}">
     <button class="btn fb-save">Save</button></div>`;
 }
@@ -257,7 +270,7 @@ function wireFeedback(root, plan) {
   $$("[data-rate]", root).forEach((b) => (b.onclick = async () => {
     const p = await api(`/api/plans/${plan.id}`, { method: "PATCH", body: { rating: +b.dataset.rate } });
     $$("[data-rate]", root).forEach((x) => x.classList.toggle("on", +x.dataset.rate === p.rating));
-    toast("Thanks, logged");
+    toast("Rating saved");
   }));
   $(".fb-save", root).onclick = async () => {
     await api(`/api/plans/${plan.id}`, { method: "PATCH", body: { feedback: $(".fb-text", root).value } });
@@ -311,10 +324,10 @@ function showLimit(rm) {
     return;
   }
   const head = lim.max_strain == null
-    ? `⚡ ${lim.target_tomorrow}% tomorrow is out of reach even with rest.`
-    : `⚡ Max strain today: <b>${lim.max_strain}</b>`;
+    ? `${lim.target_tomorrow}% tomorrow is out of reach even with a rest day.`
+    : `Max strain today <b>${lim.max_strain}</b> <span class="muted">for ≥${lim.target_tomorrow}% tomorrow</span>`;
   const h = lim.history;
-  const hist = !h ? "" : `<p>📊 My history: on ${h.days} days ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"}
+  const hist = !h ? "" : `<p><b>My history:</b> on ${h.days} days ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"}
     I reached ≥${lim.target_tomorrow}% the next morning ${h.reached}×${h.reached ? `, with strain ${h.strain_median} (up to ${h.strain_high})` : ""}.<br>
     <span class="muted">${h.bands.map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</span></p>`;
   el.innerHTML = `${head}<details class="tp-why"><summary>How is this calculated?</summary>
@@ -326,7 +339,7 @@ async function askCoach() {
   const btn = $("#ask-coach");
   btn.disabled = true;
   $("#coach-body").className = "muted";
-  $("#coach-body").innerHTML = `<span class="spinner"></span>Comparing this day with your past weeks and writing your plan…`;
+  $("#coach-body").innerHTML = `<span class="spinner"></span>Making the plan (takes up to a minute)…`;
   try {
     const t = $("#c-target").value.trim();
     const body = { date: state.date, bedtime: $("#c-bed").value || null, wake_time: $("#c-wake").value || null,
@@ -439,24 +452,45 @@ function renderFood(day) {
     return `<div class="fbar"><span>${label}</span><div class="track"><i style="width:${pct}%"></i></div>
       <b>${Math.round(got)} / ${want ?? "–"}</b></div>`;
   };
+  const past = day.date < state.status.today;
+  $("#food-type").textContent = t ? `targets for a ${typeLabel(day.day_type)} day` : "";
   $("#food-summary").innerHTML = t
-    ? `<p class="muted">Target for a ${esc(typeLabel(day.day_type))} day. Still to eat: <b>${day.remaining.protein} g protein · ${day.remaining.carbs} g carbs · ${day.remaining.fat} g fat</b> (~${day.remaining.kcal} kcal)</p>
-      ${bar("Protein", e.protein, t.protein_g)}${bar("Carbs", e.carbs, t.carbs_g)}${bar("Fat", e.fat, t.fat_g)}${bar("kcal", e.kcal, t.kcal)}`
-    : `<p class="muted">Fill in your weight in Settings → My routine to see your targets. Eaten so far: ${Math.round(e.protein)} g protein · ${Math.round(e.carbs)} g carbs · ${Math.round(e.fat)} g fat.</p>`;
-  $("#food-list").innerHTML = day.eaten
-    .map((x) => `<li><span class="muted">${esc(x.time || "")}</span> ${esc(x.name)} <span class="muted">${Math.round(x.grams)} g · P ${Math.round(x.protein)} · C ${Math.round(x.carbs)} · F ${Math.round(x.fat)}</span>
-      <button class="icon-x" data-id="${x.id}" aria-label="Remove">✕</button></li>`).join("");
-  $$("#food-list .icon-x").forEach((b) => (b.onclick = async () => {
-    await api(`/api/food/entry/${b.dataset.id}`, { method: "DELETE" });
-    loadFood();
-  }));
+    ? `${bar("Protein", e.protein, t.protein_g)}${bar("Carbs", e.carbs, t.carbs_g)}${bar("Fat", e.fat, t.fat_g)}${bar("kcal", e.kcal, t.kcal)}
+      <p class="muted">${past ? "Short of target" : "Still to eat"}: ${day.remaining.protein} g protein · ${day.remaining.carbs} g carbs · ${day.remaining.fat} g fat</p>`
+    : `<p class="muted">Add your weight in Settings to see targets. Logged: ${Math.round(e.protein)} g protein · ${Math.round(e.carbs)} g carbs · ${Math.round(e.fat)} g fat.</p>`;
+  $("#food-list").innerHTML = day.eaten.length ? day.eaten
+    .map((x) => `<li data-id="${x.id}"><input class="e-time" type="time" value="${esc(x.time || "")}" aria-label="Time">
+      <span class="e-name">${esc(x.name)}<span class="muted"> P ${Math.round(x.protein)} · C ${Math.round(x.carbs)} · F ${Math.round(x.fat)}</span></span>
+      <span class="e-g"><input class="e-grams" type="number" min="1" max="3000" inputmode="decimal" value="${Math.round(x.grams)}" aria-label="Grams"> g</span>
+      <button class="icon-x" aria-label="Remove">✕</button></li>`).join("")
+    : `<li class="muted empty">Nothing logged for this day.</li>`;
+  $$("#food-list li[data-id]").forEach((li) => {
+    const id = li.dataset.id;
+    $(".icon-x", li).onclick = async () => {
+      await api(`/api/food/entry/${id}`, { method: "DELETE" });
+      loadFood();
+    };
+    $(".e-grams", li).onchange = async (ev) => {
+      const g = +ev.target.value;
+      if (!(g > 0)) return;
+      renderFood(await api(`/api/food/entry/${id}`, { method: "PATCH", body: { grams: g } }));
+    };
+    $(".e-time", li).onchange = async (ev) => {
+      renderFood(await api(`/api/food/entry/${id}`, { method: "PATCH", body: { time: ev.target.value } }));
+    };
+  });
+  $("#food-suggest").hidden = past;
+  if (past) $("#food-suggestions").innerHTML = "";
+  $("#food-copy").textContent = `Copy ${fmtDate(addDays(day.date, -1), { weekday: "short" })}'s food`;
 }
+
+const foodTime = () => $("#food-time").value || null;
 
 $("#food-add").onclick = async () => {
   const f = state.foodByName[$("#food-pick").value];
   if (!f) { toast("Pick a food from the list, or type what you ate below"); return; }
   const grams = +$("#food-qty").value * +$("#food-unit").value;
-  renderFood(await api("/api/food/" + state.date, { method: "POST", body: { food: f.name, grams } }));
+  renderFood(await api("/api/food/" + state.date, { method: "POST", body: { food: f.name, grams, time: foodTime() } }));
   $("#food-pick").value = "";
   toast(`Added ${f.name}`);
 };
@@ -465,7 +499,7 @@ $("#food-text-add").onclick = async (ev) => {
   if (!text) return;
   ev.target.disabled = true;
   try {
-    renderFood(await api("/api/food/" + state.date, { method: "POST", body: { text } }));
+    renderFood(await api("/api/food/" + state.date, { method: "POST", body: { text, time: foodTime() } }));
     $("#food-text").value = "";
     toast("Added");
   } catch (err) {
@@ -474,6 +508,61 @@ $("#food-text-add").onclick = async (ev) => {
     ev.target.disabled = false;
   }
 };
+$("#food-copy").onclick = async () => {
+  const from = addDays(state.date, -1);
+  try {
+    renderFood(await api(`/api/food/${state.date}/copy`, { method: "POST", body: { from_date: from } }));
+    toast(`Copied food from ${fmtDate(from)}`);
+  } catch (err) {
+    toast(err.message);
+  }
+};
+
+// ---------- training this day (WHOOP sessions + ones I add myself) ----------
+const TAGS = ["gym", "cardio", "rugby", "match", "other"];
+const hhmm = (iso) => (iso ? iso.slice(11, 16) : "");
+const minutesOf = (w) => (w.start && w.end_time ? Math.round((new Date(w.end_time) - new Date(w.start)) / 60000) : null);
+
+async function loadTraining() {
+  const date = state.date;
+  const ws = await api("/api/workouts?date=" + date);
+  if (date !== state.date) return;
+  $("#train-sum").textContent = ws.length ? `${ws.length} session${ws.length > 1 ? "s" : ""}` : "";
+  $("#train-list").innerHTML = ws.length ? ws.map((w) => {
+    const min = minutesOf(w);
+    const meta = [hhmm(w.start), min ? `${min} min` : "", w.strain != null ? `strain ${w.strain}` : "",
+      w.source === "manual" ? "added by you" : "WHOOP"].filter(Boolean).join(" · ");
+    return `<li data-id="${esc(w.id)}">
+      <div class="e-main"><b>${esc(w.sport_name || "Workout")}</b><span class="muted small">${esc(meta)}</span></div>
+      <select class="e-tag" aria-label="Type">${TAGS.map((t) => `<option ${t === w.tag ? "selected" : ""}>${t}</option>`).join("")}${w.tag ? "" : "<option selected value=''>untagged</option>"}</select>
+      ${w.source === "manual" ? `<button class="icon-x" aria-label="Delete">✕</button>` : ""}
+      <input class="e-note" type="text" placeholder="Note" value="${esc(w.note || "")}"></li>`;
+  }).join("") : `<li class="muted empty">No sessions on this day.</li>`;
+  $$("#train-list li[data-id]").forEach((li) => {
+    const id = encodeURIComponent(li.dataset.id);
+    const save = async (body) => { await api(`/api/workouts/${id}`, { method: "PATCH", body }); toast("Saved"); loadDay(); };
+    $(".e-tag", li).onchange = (e) => e.target.value && save({ tag: e.target.value });
+    $(".e-note", li).onchange = (e) => save({ note: e.target.value });
+    const x = $(".icon-x", li);
+    if (x) x.onclick = async () => { await api(`/api/workouts/${id}`, { method: "DELETE" }); toast("Session deleted"); loadDay(); };
+  });
+}
+
+$("#t-add").onclick = async () => {
+  const body = { date: state.date, tag: $("#t-tag").value, time: $("#t-time").value || null,
+                 minutes: $("#t-min").value ? Math.round(+$("#t-min").value) : null, note: $("#t-note").value || null };
+  try {
+    await api("/api/workouts", { method: "POST", body });
+  } catch (err) {
+    toast(err.message);
+    return;
+  }
+  ["#t-time", "#t-min", "#t-note"].forEach((id) => ($(id).value = ""));
+  toast(`Added ${body.tag} on ${fmtDate(state.date)}`);
+  loadDay();
+};
+$("#to-today").onclick = () => setDate(state.status.today);
+
 $("#cf-save").onclick = async () => {
   const num = (id) => ($(id).value === "" ? null : +$(id).value);
   const body = { name: $("#cf-name").value, protein: num("#cf-p") ?? 0, carbs: num("#cf-c") ?? 0, fat: num("#cf-f") ?? 0, piece_g: num("#cf-piece") };
@@ -618,7 +707,32 @@ async function loadTrends() {
     ${rows.slice().reverse().map((r) => `<tr><td>${fmtDate(r.date)}</td><td>${recCell(r.recovery)}</td><td>${r.hrv ?? "–"}</td><td>${r.strain ?? "–"}</td><td>${fmtSleep(r.sleep_hours)}</td><td class="${typeClass(r.type)}">${esc(typeLabel(r.type))}</td></tr>`).join("")}</table>`;
 }
 
-// ---------- sessions ----------
+// ---------- log: fill in past days ----------
+state.logRange = 14;
+async function loadLog() {
+  const days = await api("/api/log-status?n=" + state.logRange);
+  const cell = (ok, text) => `<span class="${ok ? "" : "missing"}">${text}</span>`;
+  $("#log-days").innerHTML = `<table class="log-table"><thead><tr><th>Day</th><th>Training</th><th class="num">kcal</th><th class="num">Protein</th><th></th></tr></thead><tbody>
+    ${days.map((d) => `<tr data-date="${d.date}">
+      <td><b>${d.weekday}</b> <span class="muted">${fmtDate(d.date, { day: "numeric" })}</span></td>
+      <td>${d.sessions ? `<span class="${typeClass(d.type)}">${esc(typeLabel(d.type))}</span>${d.untagged ? ` <span class="missing">· untagged</span>` : ""}` : cell(false, "none")}</td>
+      <td class="num">${d.food_entries ? d.kcal : cell(false, "none")}</td>
+      <td class="num">${d.food_entries ? `${d.protein} g` : ""}</td>
+      <td class="num"><button class="btn sm">${d.food_entries && d.sessions ? "Edit" : "Fill in"}</button></td></tr>`).join("")}
+  </tbody></table>`;
+  $$("#log-days tr[data-date]").forEach((tr) => (tr.onclick = () => {
+    state.date = tr.dataset.date;
+    state.scrollTo = "#train-card";
+    location.hash = "#today";
+  }));
+  loadWorkouts();
+}
+$$("#log-range button").forEach((b) => (b.onclick = () => {
+  state.logRange = +b.dataset.n;
+  $$("#log-range button").forEach((x) => x.classList.toggle("on", x === b));
+  loadLog();
+}));
+
 async function loadWorkouts() {
   const ws = await api("/api/workouts");
   if (!ws.length) {
@@ -627,9 +741,9 @@ async function loadWorkouts() {
   }
   $("#workout-list").innerHTML = ws
     .map((w) => `<div class="card workout" data-id="${esc(w.id)}">
-      <div><b>${fmtDate(w.date)}</b> · ${esc(w.sport_name || "Workout")}
+      <div><b>${fmtDate(w.date)}</b> · ${esc(w.sport_name || "Workout")}${w.source === "manual" ? ` <span class="tag">added by you</span>` : ""}
         <div class="meta">Strain ${w.strain ?? "–"}${w.avg_hr ? ` · avg HR ${Math.round(w.avg_hr)}` : ""}${w.distance_m ? ` · ${(w.distance_m / 1000).toFixed(1)} km` : ""}</div></div>
-      <select aria-label="Tag">${["rugby", "match", "gym", "cardio", "other"].map((t) => `<option ${t === w.tag ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <select aria-label="Tag">${TAGS.map((t) => `<option ${t === w.tag ? "selected" : ""}>${t}</option>`).join("")}</select>
       <input type="text" placeholder="Note, e.g. sore shoulder" value="${esc(w.note || "")}">
     </div>`)
     .join("");
@@ -656,7 +770,7 @@ async function loadPlans() {
   }
   $("#plan-list").innerHTML = plans
     .map((p) => `<details class="card" data-id="${p.id}"><summary>${fmtDate(p.date)} · ${esc(p.headline)}
-      ${p.rating === 1 ? "👍" : p.rating === -1 ? "👎" : ""}</summary><div class="pbody"></div></details>`)
+      ${p.rating === 1 ? `<span class="tag ok">useful</span>` : p.rating === -1 ? `<span class="tag bad">not right</span>` : ""}</summary><div class="pbody"></div></details>`)
     .join("");
   $$("#plan-list details").forEach((el, i) => {
     const p = plans[i];
@@ -673,7 +787,7 @@ async function loadSettings() {
   const ws = $("#whoop-status");
   const actions = $("#whoop-actions");
   if (s.whoop_connected) {
-    ws.innerHTML = `<p>✅ Connected to WHOOP. ${s.days_count} days in the database.${s.last_sync ? ` Last sync: ${esc(s.last_sync.replace("T", " "))}.` : ""}</p>`;
+    ws.innerHTML = `<p>Connected to WHOOP. ${s.days_count} days in the database.${s.last_sync ? ` Last sync: ${esc(s.last_sync.replace("T", " "))}.` : ""}</p>`;
     actions.innerHTML = `<button class="btn primary" id="sync">Sync now</button><button class="btn" id="disconnect">Disconnect</button>`;
   } else if (s.whoop_configured) {
     ws.innerHTML = `<p>Showing ${s.mode === "demo" ? "demo data" : "saved WHOOP data"}. Connect your WHOOP to use your own data. The first sync replaces the demo data.</p>`;
@@ -719,8 +833,8 @@ async function loadSettings() {
   };
 
   $("#claude-status").innerHTML = s.anthropic_configured
-    ? `<p>✅ API key found. Model: <code>${esc(s.model)}</code>.</p>`
-    : `<p>⚠️ No <code>ANTHROPIC_API_KEY</code> yet. The dashboard works, but the coach needs a key (see README).</p>`;
+    ? `<p>API key set. Model: <code>${esc(s.model)}</code>.</p>`
+    : `<p>No <code>ANTHROPIC_API_KEY</code> yet. The dashboard works, but the coach needs a key (see README).</p>`;
   $("#lang").value = s.language;
   $("#lang").onchange = async (e) => {
     await api("/api/settings", { method: "PUT", body: { language: e.target.value } });

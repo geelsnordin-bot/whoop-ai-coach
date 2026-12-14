@@ -254,8 +254,89 @@ def strain_summary():
 
 
 @app.get("/api/workouts")
-def workouts(limit: int = 60):
+def workouts(limit: int = 60, date: Optional[str] = None):
+    if date:
+        _check_date(date)
+        return db.rows("SELECT * FROM workouts WHERE date = ? ORDER BY start", (date,))
     return db.rows("SELECT * FROM workouts ORDER BY start DESC LIMIT ?", (limit,))
+
+
+class ManualWorkout(BaseModel):
+    """A session I add myself, e.g. afterwards for a day I forgot to log (or without my WHOOP on)."""
+    date: str
+    tag: str
+    time: Optional[str] = None          # HH:MM it started
+    minutes: Optional[int] = None
+    strain: Optional[float] = None      # my own guess, 0-21 (optional)
+    note: Optional[str] = None
+
+
+@app.post("/api/workouts")
+def add_workout(w: ManualWorkout):
+    _check_date(w.date)
+    if w.date > today():
+        raise HTTPException(400, "you can only log days up to today")
+    if w.tag not in VALID_TAGS:
+        raise HTTPException(400, f"tag must be one of {sorted(VALID_TAGS)}")
+    if w.minutes is not None and not 1 <= w.minutes <= 600:
+        raise HTTPException(400, "minutes must be 1-600")
+    if w.strain is not None and not 0 <= w.strain <= 21:
+        raise HTTPException(400, "strain must be 0-21")
+    start = dt.datetime.fromisoformat(f"{w.date}T{_check_time(w.time) if w.time else '12:00'}")
+    end = start + dt.timedelta(minutes=w.minutes) if w.minutes else None
+    names = {"rugby": "Rugby", "match": "Match", "gym": "Weightlifting", "cardio": "Running", "other": "Activity"}
+    row = {"id": "manual-" + secrets.token_hex(6), "date": w.date, "start": start.isoformat(),
+           "end_time": end.isoformat() if end else None, "sport_name": names[w.tag],
+           "strain": round(w.strain, 1) if w.strain is not None else None, "tag": w.tag,
+           "note": (w.note or "").strip()[:500] or None}
+    with db.session() as c:
+        c.execute("INSERT INTO workouts(id, date, start, end_time, sport_name, strain, tag, note, source) "
+                  "VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :tag, :note, 'manual')", row)
+    return db.rows("SELECT * FROM workouts WHERE id = ?", (row["id"],))[0]
+
+
+@app.delete("/api/workouts/{wid}")
+def delete_workout(wid: str):
+    """Only sessions I added myself; WHOOP sessions come back on the next sync anyway."""
+    rows = db.rows("SELECT source FROM workouts WHERE id = ?", (wid,))
+    if not rows:
+        raise HTTPException(404, "workout not found")
+    if rows[0]["source"] != "manual":
+        raise HTTPException(400, "only sessions you added yourself can be deleted")
+    with db.session() as c:
+        c.execute("DELETE FROM workouts WHERE id = ?", (wid,))
+    return {"ok": True}
+
+
+@app.get("/api/log-status")
+def log_status(n: int = 14):
+    """The last n days up to today: what I logged (food, training) and what is missing,
+    so I can fill in past days quickly."""
+    n = max(1, min(n, 60))
+    end = dt.date.fromisoformat(today())
+    start = (end - dt.timedelta(days=n - 1)).isoformat()
+    data = analysis.Data()
+    food = {r["date"]: r for r in db.rows(
+        "SELECT date, COUNT(*) AS n, SUM(protein) AS p, SUM(carbs) AS c, SUM(fat) AS f FROM food_log "
+        "WHERE date >= ? GROUP BY date", (start,))}
+    out = []
+    for i in range(n):
+        d = (end - dt.timedelta(days=i)).isoformat()
+        f = food.get(d)
+        ws = data.workouts.get(d, [])
+        out.append({
+            "date": d,
+            "weekday": analysis.WEEKDAYS[dt.date.fromisoformat(d).weekday()],
+            "food_entries": f["n"] if f else 0,
+            "kcal": nutrition.kcal(f["p"] or 0, f["c"] or 0, f["f"] or 0) if f else 0,
+            "protein": round(f["p"] or 0) if f else 0,
+            "sessions": len(ws),
+            "untagged": sum(1 for w in ws if not w.get("tag")),
+            "type": data.day_type(d),
+            "strain": (data.days.get(d) or {}).get("strain"),
+            "has_note": d in data.notes,
+        })
+    return out
 
 
 class WorkoutPatch(BaseModel):
@@ -568,7 +649,12 @@ def add_custom_food(f: CustomFood):
 
 
 def _day_type_for_food(date: str) -> str:
-    """Which macro target applies: the type in my latest plan for that day, else my schedule."""
+    """Which macro target applies. For a past day: what I actually did, when I logged any
+    session. Otherwise the type in my latest plan for that day, else my schedule."""
+    if date < today():
+        actual = analysis.Data().day_type(date)
+        if actual != "rest":
+            return {"gym (heavy)": "gym", "other": "cardio"}.get(actual, actual)
     for row in db.rows("SELECT plan_json FROM plans ORDER BY id DESC LIMIT 10"):
         for d in json.loads(row["plan_json"]).get("plan", []):
             if d.get("date") == date:
@@ -578,7 +664,7 @@ def _day_type_for_food(date: str) -> str:
 
 
 def _food_day(date: str) -> dict:
-    entries = db.rows("SELECT * FROM food_log WHERE date = ? ORDER BY id", (date,))
+    entries = db.rows("SELECT * FROM food_log WHERE date = ? ORDER BY COALESCE(time, '99:99'), id", (date,))
     totals = {k: round(sum(e[k] or 0 for e in entries), 1) for k in ("protein", "carbs", "fat")}
     totals["kcal"] = nutrition.kcal(totals["protein"], totals["carbs"], totals["fat"])
     day_type = _day_type_for_food(date)
@@ -627,12 +713,15 @@ class FoodEntry(BaseModel):
     food: Optional[str] = None      # a name from /api/foods
     grams: Optional[float] = None
     text: Optional[str] = None      # or free text, e.g. "2 eggs and a bowl of rice"
+    time: Optional[str] = None      # HH:MM I ate it; left empty for a past day = unknown
 
 
 @app.post("/api/food/{date}")
 def add_food(date: str, e: FoodEntry):
     _check_date(date)
-    time = now_local()[11:16]
+    if date > today():
+        raise HTTPException(400, "you can only log days up to today")
+    time = _check_time(e.time) if e.time else (now_local()[11:16] if date == today() else None)
     if e.food:
         if e.food not in nutrition.all_foods() or not e.grams or not 0 < e.grams <= 3000:
             raise HTTPException(400, "pick a food and an amount between 1 and 3000 g")
@@ -650,6 +739,52 @@ def add_food(date: str, e: FoodEntry):
         for i in items:
             c.execute("INSERT INTO food_log(date, time, name, grams, protein, carbs, fat) VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (date, time, i["name"], i["grams"], i["protein"], i["carbs"], i["fat"]))
+    return _food_day(date)
+
+
+class FoodPatch(BaseModel):
+    grams: Optional[float] = None
+    time: Optional[str] = None      # "" clears it
+
+
+@app.patch("/api/food/entry/{eid}")
+def edit_food(eid: int, p: FoodPatch):
+    """Fix an entry afterwards: the amount (macros scale with it) or the time."""
+    rows = db.rows("SELECT * FROM food_log WHERE id = ?", (eid,))
+    if not rows:
+        raise HTTPException(404, "entry not found")
+    e = rows[0]
+    with db.session() as c:
+        if p.grams is not None:
+            if not 0 < p.grams <= 3000:
+                raise HTTPException(400, "amount must be 1-3000 g")
+            f = p.grams / e["grams"] if e["grams"] else 1
+            c.execute("UPDATE food_log SET grams = ?, protein = ?, carbs = ?, fat = ? WHERE id = ?",
+                      (p.grams, round((e["protein"] or 0) * f, 1), round((e["carbs"] or 0) * f, 1),
+                       round((e["fat"] or 0) * f, 1), eid))
+        if p.time is not None:
+            c.execute("UPDATE food_log SET time = ? WHERE id = ?", (_check_time(p.time) if p.time else None, eid))
+    return _food_day(e["date"])
+
+
+class FoodCopy(BaseModel):
+    from_date: str
+
+
+@app.post("/api/food/{date}/copy")
+def copy_food(date: str, f: FoodCopy):
+    """Same food as another day (handy when I eat the same most days and fill in past days)."""
+    _check_date(date)
+    _check_date(f.from_date)
+    if date > today():
+        raise HTTPException(400, "you can only log days up to today")
+    src = db.rows("SELECT * FROM food_log WHERE date = ? ORDER BY id", (f.from_date,))
+    if not src:
+        raise HTTPException(400, f"nothing logged on {f.from_date}")
+    with db.session() as c:
+        for e in src:
+            c.execute("INSERT INTO food_log(date, time, name, grams, protein, carbs, fat) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                      (date, e["time"], e["name"], e["grams"], e["protein"], e["carbs"], e["fat"]))
     return _food_day(date)
 
 
@@ -771,7 +906,7 @@ def demo_reset(confirm: bool = False):
         raise HTTPException(409, "This deletes your WHOOP data and your own tags and notes. Confirm to continue.")
     with db.session() as c:
         c.execute("DELETE FROM days")
-        c.execute("DELETE FROM workouts")
+        c.execute("DELETE FROM workouts WHERE source != 'manual'")
     demo_data.load(dt.date.fromisoformat(today()))
     return {"ok": True}
 
