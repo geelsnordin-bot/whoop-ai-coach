@@ -133,6 +133,17 @@
         <button class="btn primary" id="pantry-save">Save</button>
       </details>
 
+      <details class="card" id="shop-card">
+        <summary>Weekly shopping at E-Mart <span class="muted small">for your budget</span></summary>
+        <p class="muted small">Give your budget for this week. The list covers your protein, carbs and fat for the next 7 days at the lowest price, minus what you already have at home.</p>
+        <div class="row">
+          <label class="small" for="shop-budget" style="align-self:center">Budget (won)</label>
+          <input id="shop-budget" type="number" min="10000" max="2000000" step="5000" inputmode="numeric" placeholder="100000">
+          <button class="btn primary" id="shop-make">Make my list</button>
+        </div>
+        <div id="shop-out" class="small"></div>
+      </details>
+
       <details class="card" id="similar-card" open>
         <summary>Similar days <span class="muted small">what happened next</span></summary>
         <div id="similar"></div>
