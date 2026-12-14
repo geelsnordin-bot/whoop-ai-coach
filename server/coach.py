@@ -110,7 +110,7 @@ station or machine from the list (e.g. "power rack: back squat", "lat pulldown m
 prescribe a machine that is not in it (if a leg press is not listed, use squats or lunges instead). If the \
 equipment list is empty, use common gym equipment and say in data_gaps that it is missing. Set loads from his \
 current lifts when given, fit each gym session in "session_minutes", and work around his injuries. \
-Think in a weekly program (balance push, pull, legs and core; look at last_14_days and earlier \
+Think in a weekly program (balance push, pull, legs and core; look at last_14_days (muscles_trained per day, his own tags) and earlier \
 sessions to see what is due) and progress instead of starting over, but write out only today.
 - He often does gym AND cardio on the same day ("gym+cardio" in his schedule): give both the \
 exercises and the run, say which comes first (usually gym first, then cardio, unless the cardio is \

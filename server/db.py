@@ -176,6 +176,11 @@ def init_db() -> None:
             for col in NEW_DAY_COLUMNS:
                 if col not in have:
                     c.execute(f"ALTER TABLE days ADD COLUMN {col} REAL")
+        # 14 Dec: my own muscle-group tags per session ("chest,shoulders"); WHOOP does not know them
+        if is_postgres():
+            c.execute("ALTER TABLE workouts ADD COLUMN IF NOT EXISTS muscles TEXT")
+        elif "muscles" not in {r["name"] for r in c.execute("PRAGMA table_info(workouts)").fetchall()}:
+            c.execute("ALTER TABLE workouts ADD COLUMN muscles TEXT")
         if c.execute("SELECT COUNT(*) AS n FROM schedule").fetchone()["n"] == 0:
             c.executemany("INSERT INTO schedule VALUES (?, ?)", DEFAULT_SCHEDULE.items())
 

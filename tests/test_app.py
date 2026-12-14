@@ -610,3 +610,65 @@ def test_log_past_training_afterwards(client):
     assert any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
     assert client.delete(f"/api/workouts/{w['id']}").status_code == 200
     assert not any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
+
+
+def _add_plan(date, title, target_strain, expected, target=None):
+    import json as _json
+    from server import db
+    p = {"headline": "x", "plan": [{"date": date, "title": title, "type": "gym", "target_strain": target_strain,
+                                     "exercises": [{"name": "Bench press"}, {"name": "Overhead press"}]}],
+         "tomorrow": {"date": "x", "target": target, "expected_recovery": expected}}
+    with db.session() as c:
+        c.execute("INSERT INTO plans(date, created_at, model, plan_json) VALUES (?, ?, ?, ?)",
+                  (date, date + "T08:00", "test", _json.dumps(p)))
+
+
+def test_guess_muscles():
+    from server.history import guess_muscles
+    assert guess_muscles("bench 5x5 100 kg + OHP") == ["chest", "shoulders"]
+    assert guess_muscles("heavy legs: squats 5x5") == ["legs"]
+    assert guess_muscles("back squat 5x5") == ["legs"]
+    assert guess_muscles("upper body") == ["chest", "shoulders", "back"]
+    assert guess_muscles("full body, light") == ["full body"]
+    assert guess_muscles("") == []
+
+
+def test_history_shows_training_and_next_recovery(client):
+    h = client.get("/api/history?n=10").json()
+    assert "chest" in h["muscles"]
+    days = h["days"]
+    assert days[0]["date"] == "2026-11-24" and len(days) == 10
+    sat = next(d for d in days if d["date"] == "2026-11-21")
+    assert sat["type"] == "match" and sat["strain"] == 18.2 and sat["next_recovery"] == 38
+    assert days[0]["next_recovery"] is None  # tomorrow has not happened yet
+
+
+def test_muscle_tags_survive_and_are_used(client):
+    w = client.post("/api/workouts", json={"date": "2026-11-23", "tag": "gym", "note": "bench",
+                                           "muscles": ["shoulders", "chest"]}).json()
+    assert w["muscles"] == "chest,shoulders"
+    assert client.patch(f"/api/workouts/{w['id']}", json={"muscles": ["knees"]}).status_code == 400
+    day = next(d for d in client.get("/api/history?n=3").json()["days"] if d["date"] == "2026-11-23")
+    s = next(s for s in day["sessions"] if s["id"] == w["id"])
+    assert s["muscles"] == ["chest", "shoulders"] and not s["muscles_guessed"]
+    # Without my own tag, a gym session is guessed from the plan for that day.
+    w2 = client.post("/api/workouts", json={"date": "2026-11-22", "tag": "gym"}).json()
+    _add_plan("2026-11-22", "Gym, push", 12, 60, target=55)
+    day = next(d for d in client.get("/api/history?n=3").json()["days"] if d["date"] == "2026-11-22")
+    s = next(s for s in day["sessions"] if s["id"] == w2["id"])
+    assert s["muscles"] == ["chest", "shoulders"] and s["muscles_guessed"]
+    assert day["plan"]["expected_recovery"] == 60
+
+
+def test_effect_before_and_after(client):
+    e = client.get("/api/history/effect").json()
+    assert e["start"] is None and e["caveat"]
+    _add_plan("2026-11-20", "Gym", 12, 50, target=40)
+    e = client.get("/api/history/effect").json()
+    assert e["start"] == "2026-11-20" and e["start_source"] == "first plan"
+    assert e["before"]["to"] == "2026-11-19" and e["after"]["from"] == "2026-11-20"
+    assert e["plans"]["days_with_plan"] == 1 and e["plans"]["predictions_checked"] == 1
+    assert "recovery" in e["change"]
+    e = client.put("/api/history/start", json={"date": "2026-11-10"}).json()
+    assert e["start"] == "2026-11-10" and e["start_source"] == "set by you"
+    assert client.put("/api/history/start", json={}).json()["start"] == "2026-11-20"
