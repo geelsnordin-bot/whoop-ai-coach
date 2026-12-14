@@ -120,6 +120,22 @@ it lists it under "data gaps" and plans conservatively. The exact input is visib
 Each plan can be rated 👍/👎 with a note. The **Plans** tab is the improvement log:
 use it daily until 15 Dec and fix the worst problem each week.
 
+### History: did the app help?
+
+The **History** tab lists every day with what I trained (sport, strain and time from WHOOP)
+and my recovery the next morning. WHOOP only knows the sport ("Weightlifting"), not the
+muscles, so I tag muscle groups per session (chest, shoulders, back, arms, legs, core,
+full body). Untagged gym sessions get a guess from the note or that day's plan, shown as a
+dashed tag. The coach sees these tags in `last_14_days` to balance the week.
+
+At the top it compares the time **before** I started with the app (same number of days,
+at least 14) with the time **since** (start = my first plan, or a date I set): average
+recovery, green/red days, HRV, resting HR, strain and sleep. For the plan days it shows how
+far the predicted recovery was from the real one, how often I reached my recovery goal,
+and the next-morning recovery on days I followed the plan (strain within ±2 of the target)
+versus days I did not. This shows a change, not its cause. API: `/api/history`,
+`/api/history/effect`.
+
 The coach request turns on Anthropic's server-side fallback (`fallbacks: "default"`): if
 the model declines a request for a safety reason, the API retries it on a fallback model.
 
@@ -174,6 +190,7 @@ The coach gives general training and food advice; it is not a doctor or dietitia
 | `server/db.py` | Schema and helpers: SQLite locally, Postgres when `DATABASE_URL` is set |
 | `server/whoop.py` | WHOOP OAuth, token refresh, v2 API sync, auto-tagging |
 | `server/analysis.py` | Baselines, similar days, after-hard-days pattern, data gaps |
+| `server/history.py` | Training history per day, muscle-group tags, before/after the app |
 | `server/coach.py` | Claude prompt and output schema |
 | `server/demo_data.py` | Sample data generator |
 | `static/` | Dashboard (HTML/CSS/JS, Chart.js vendored, works offline) |

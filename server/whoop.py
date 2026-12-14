@@ -253,7 +253,7 @@ def _store(days: dict, out_w: list) -> None:
         for w in out_w:
             # Keep my own tag and note when a workout is synced again.
             c.execute(
-                "INSERT INTO workouts VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :avg_hr, :max_hr, "
+                "INSERT INTO workouts(id, date, start, end_time, sport_name, strain, avg_hr, max_hr, kilojoule, distance_m, tag, note, source) VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :avg_hr, :max_hr, "
                 ":kilojoule, :distance_m, :tag, :note, :source) ON CONFLICT(id) DO UPDATE SET "
                 "strain = excluded.strain, avg_hr = excluded.avg_hr, max_hr = excluded.max_hr, "
                 "kilojoule = excluded.kilojoule, distance_m = excluded.distance_m, end_time = excluded.end_time", w)
