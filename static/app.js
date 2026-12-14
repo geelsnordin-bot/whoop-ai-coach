@@ -650,14 +650,15 @@ function shopHtml(r) {
       group = it.group;
       rows += `<tr><th colspan="3">${SHOP_GROUP[group]}</th></tr>`;
     }
-    rows += `<tr><td>${it.count} × ${esc(it.name)}${it.keeps ? ` <span class="muted">· lasts 2+ weeks</span>` : ""}</td>
+    rows += `<tr><td>${it.count} × <a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.name)}</a>${it.keeps ? ` <span class="muted">· lasts 2+ weeks</span>` : ""}
+      <span class="muted small" style="display:block">${won(it.price)} each, checked ${esc(it.checked)}${it.sale ? ` (₩${esc(it.sale)})` : ""}</span></td>
       <td class="num muted">${it.protein} g P</td><td class="num">${won(it.cost)}</td></tr>`;
   }
   const short = r.scale < 1
     ? `<div class="gaps">Your budget covers about ${cov("protein")} of your protein and ${cov("carbs")} of your carbs this week. Everything would cost about <b>${won(r.min_budget_full)}</b>. Protein is kept as high as possible.</div>`
     : "";
   const extras = r.extras.length
-    ? `<div class="gaps">Money left? Good extras: <ul>${r.extras.map((e) => `<li>${esc(e.name)} <span class="muted">${won(e.price)}</span></li>`).join("")}</ul></div>`
+    ? `<div class="gaps">Money left? Good extras: <ul>${r.extras.map((e) => `<li><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.name)}</a> <span class="muted">${won(e.price)}</span></li>`).join("")}</ul></div>`
     : "";
   const home = r.at_home.length ? `<p class="muted">Already counted from Food at home: ${r.at_home.map((h) => `${esc(h.food)} ${Math.round(h.grams)} g`).join(", ")}.</p>` : "";
   return `<p>${head}</p>
