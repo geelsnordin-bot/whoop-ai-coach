@@ -600,8 +600,14 @@ def today_limit(data: "analysis.Data", day: str, target: int | None, m: dict | N
     if devs is None:
         return None
     opts = model.options(m, data.days, day, target, today=devs)
+    # The limit comes from my real next mornings (chance of reaching the target), not from the
+    # model's average prediction, which sits near my normal recovery and so was far too strict.
+    chance = model.strain_limit(data.days, day, rec, target)
     return {"day": day, "recovery_today": rec, "recovery_today_source": source, "target_tomorrow": target,
-            "max_strain": opts["max_strain"], "strain_table": opts["table"], "typical_error": m["typical_error"],
+            "max_strain": chance["max_strain"] if chance else opts["max_strain"],
+            "max_strain_source": "my_real_days" if chance else "model",
+            "model_max_strain": opts["max_strain"], "chance": chance,
+            "strain_table": opts["table"], "typical_error": m["typical_error"],
             "history": model.from_history(data.days, day, rec, target)}
 
 

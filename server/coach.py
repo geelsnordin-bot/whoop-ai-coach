@@ -86,16 +86,17 @@ Rules:
 days are context, but write out only that one day.
 - "today_limit" comes from his own recovery model (built on his five WHOOP signals: HRV, resting HR, \
 respiratory rate, SpO2 and skin temperature, fitted on all his history). It gives the recovery he wants \
-tomorrow, "strain_table" (expected recovery tomorrow for each strain today) and "max_strain": the highest \
-strain today that still reaches the target. Keep target_strain at or below max_strain (aim a little under it) \
+tomorrow, "strain_table" (the model's AVERAGE expected recovery tomorrow for each strain today) and "max_strain". \
+"max_strain" comes from "today_limit.chance": learned from his real next mornings, his chance of waking up with \
+the target after each strain (chance.table), compared with an easy day (chance_easy). max_strain is the highest \
+strain where that chance stays within 10 points of an easy day or is still 60%+. Tomorrow's recovery depends far \
+more on sleep than on strain, so do not treat the average in strain_table as a hard limit; when you explain the \
+limit, quote the chance (e.g. "about 45% chance of green, 50% on a rest day"). Keep target_strain at or below max_strain (aim a little under it) \
 and choose the session so it fits: about strain 6-9 is easy cardio or light technique, 10-13 a normal gym \
 session, 14-16 a hard gym session or gym + easy run, 17+ a very hard day. If max_strain is null or very low \
 (under about 6), plan rest or mobility and say the target is ambitious. "today_limit.history" is not a \
 model but his own past: days that started with a recovery like today, how many of them still reached the \
-target the next morning, and the strain on those days (strain_median, strain_high). Strain explains only part \
-of tomorrow's recovery (sleep, alcohol and stress matter too), so when history.reached is 5 or more and \
-history.strain_median is higher than max_strain, you may plan up to history.strain_median; say that his own \
-past days back this up and that sleep tonight then matters most. If today_limit is null, use his \
+target the next morning, and the strain on those days (strain_median, strain_high). If today_limit is null, use his \
 recovery and the schedule. Use "my_sleep_plan" (bedtime and wake-up time) as given when it is filled in.
 - Use only the numbers in the data. Never invent a number. When you quote one, it must appear in the data.
 - Base the insight on his own similar days and on "after_my_hard_days". Name dates and recovery \

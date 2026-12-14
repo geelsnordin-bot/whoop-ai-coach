@@ -148,8 +148,18 @@ each compared with my own 30-day normal. Two steps, both fitted on **all** my hi
 1. *Signals → recovery*: `recovery = a + w1·HRV + w2·RHR + w3·resp + w4·SpO2 + w5·skin temp` (vs normal).
 2. *Today → tomorrow*: for each signal, `tomorrow = c + p·today + q·strain today + r·avg strain 7 days`.
 
-To plan a day the app tries strains 0–21, predicts tomorrow's signals (step 2), scores them
-(step 1), and takes the highest strain that still reaches the recovery I want tomorrow.
+The model gives tomorrow's *average* recovery for each strain today (shown as background).
+
+**Max strain (14 Dec): from my real mornings, not from the average.** Taking the highest strain
+whose *average* prediction still reaches the target was far too strict: night-to-night noise
+(sleep, stress) is ±15–20%, so the average sits near my normal recovery and a green target looked
+"out of reach even with a rest day", while I still wake up green on plenty of hard days. Now
+`model.strain_limit` fits, on all my days, the **chance** of waking up with the target from strain
+today and how today started (logistic regression, a red morning counted as 34% so a night out does
+not carry over). Max strain = the hardest day where that chance is still 60%+ or at most 10 points
+below an easy day (my 10th-percentile strain), never above strains I did often enough (95th
+percentile). It is tested on later days against "always my usual chance", and the card shows how
+many days I really reached the target per strain range.
 
 Both steps are ridge regressions in plain Python; the penalty is chosen by rolling
 cross-validation (always tested on later days). Trends → *My recovery model* shows the

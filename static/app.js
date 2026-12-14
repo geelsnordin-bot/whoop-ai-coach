@@ -324,16 +324,25 @@ function showLimit(rm) {
     el.innerHTML = `<span class="muted">Fill in the recovery you want tomorrow.</span>`;
     return;
   }
-  const head = lim.max_strain == null
+  const ch = lim.chance;
+  const head = ch && ch.chance_easy < 25
+    ? `≥${lim.target_tomorrow}% tomorrow is unlikely whatever I do (${ch.chance_easy}% even after an easy day). Max strain <b>${lim.max_strain}</b> keeps that chance.`
+    : lim.max_strain == null
     ? `${lim.target_tomorrow}% tomorrow is out of reach even with a rest day.`
-    : `Max strain today <b>${lim.max_strain}</b> <span class="muted">for ≥${lim.target_tomorrow}% tomorrow</span>`;
+    : `Max strain today <b>${lim.max_strain}</b> <span class="muted">for ≥${lim.target_tomorrow}% tomorrow${ch ? ` · ${ch.chance_at_max}% chance` : ""}</span>`;
+  const chance = !ch ? "" : `<p><b>From my real mornings</b> (${ch.days} days): chance of waking up with ≥${ch.target}%
+    after an easy day (strain ${ch.easy_strain}) is ${ch.chance_easy}%, at strain ${ch.max_strain} it is ${ch.chance_at_max}%.
+    Limit = the hardest day where my chance is still 60%+ or at most 10 points below an easy day.
+    ${ch.no_drop_seen ? `That holds up to strain ${ch.top_strain}, the hardest I did often enough to tell.` : ""}</p>
+    <div class="strain-row">${ch.table.map((r) => `<span class="chip-s ${r.strain <= ch.max_strain ? "ok" : ""}">${r.strain} → ${r.chance}%</span>`).join("")}</div>
+    <p class="muted">Days I really reached ≥${ch.target}%: ${ch.bands.filter((b) => b.days).map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</p>`;
   const h = lim.history;
-  const hist = !h ? "" : `<p><b>My history:</b> on ${h.days} days ${h.scope === "similar" ? `that started like today (${h.range[0]}–${h.range[1]}%)` : "(all days)"}
-    I reached ≥${lim.target_tomorrow}% the next morning ${h.reached}×${h.reached ? `, with strain ${h.strain_median} (up to ${h.strain_high})` : ""}.<br>
-    <span class="muted">${h.bands.map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</span></p>`;
+  const hist = !h ? "" : `<p><b>Days that started like today</b> ${h.scope === "similar" ? `(${h.range[0]}–${h.range[1]}%)` : "(all days)"}:
+    reached ≥${lim.target_tomorrow}% the next morning ${h.reached} of ${h.days} times${h.reached ? `, with strain ${h.strain_median} (up to ${h.strain_high})` : ""}.</p>`;
   el.innerHTML = `${head}<details class="tp-why"><summary>How is this calculated?</summary>
-    <p>Recovery today ${lim.recovery_today}%. My model (±${rm.model.typical_error}%), strain today → recovery tomorrow:</p>
-    <div class="strain-row">${row}</div>${hist}</details>`;
+    <p>Recovery today ${lim.recovery_today}%.</p>${chance}${hist}
+    <p class="muted">My model's average for tomorrow (±${rm.model.typical_error}%): ${row}</p>
+    <p class="muted">The average sits close to my normal recovery because sleep and stress move it as much as strain does, so it is not used as the limit.</p></details>`;
 }
 
 async function askCoach() {

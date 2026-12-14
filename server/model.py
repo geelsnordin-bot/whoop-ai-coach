@@ -14,7 +14,8 @@ works in two steps, both fitted on all my history in plain Python:
    for each of the five signals.
 
 To plan a day the app fills in a strain, predicts tomorrow's five signals (step 2) and scores
-them (step 1). The highest strain that still gives my target recovery is the "max strain".
+them (step 1). That is my AVERAGE tomorrow; the "max strain" itself comes from strain_limit()
+below (my chance of reaching the target, learned from my real next mornings).
 
 Both steps are ridge regressions (least squares with a small penalty that keeps the weights
 stable); the penalty is picked by rolling cross-validation, where the model is always tested on
@@ -296,6 +297,113 @@ def from_history(days: dict, d: str, rec_today: float | None, target: float | No
                       "reached": sum(r["rec_tomorrow"] >= target for r in sel)})
     return {"scope": scope, "range": [round(rec_today - 10), round(rec_today + 10)], "days": len(similar),
             "reached": len(hit), "strain_median": q(hit, 0.5), "strain_high": q(hit, 0.75), "bands": bands}
+
+
+# ---- the strain limit from what really happened ---------------------------------------------
+#
+# Why not simply invert the model above? The model predicts my AVERAGE tomorrow. Real recovery
+# jumps around that average by ±15-20% from night to night (sleep, stress, alcohol...), so the
+# average sits close to my normal recovery. Asking "at which strain is my average tomorrow still
+# green?" then says: almost none. But on a normal day I wake up green quite often anyway. The
+# question that matters is: how much does strain today lower my CHANCE of waking up green?
+
+DROP = 0.10       # OK if my chance stays within 10 points of an easy day's chance...
+MOST_DAYS = 0.60  # ...or if I still wake up with the target on most days (60%+)
+MIN_DAYS = 30
+
+
+def _sig(z: float) -> float:
+    return 1 / (1 + 2.718281828459045 ** -max(-30.0, min(30.0, z)))
+
+
+def _logistic(xs: list[list[float]], ys: list[int], lam: float = 1.0) -> dict:
+    """Logistic regression (Newton's method, small penalty), in plain Python."""
+    k = len(xs[0])
+    mu = [mean(x[j] for x in xs) for j in range(k)]
+    sd = [pstdev([x[j] for x in xs]) or 1.0 for j in range(k)]
+    z = [[1.0] + [(x[j] - mu[j]) / sd[j] for j in range(k)] for x in xs]
+    w = [0.0] * (k + 1)
+    for _ in range(30):
+        p = [_sig(sum(a * b for a, b in zip(w, r))) for r in z]
+        g = [sum((pi - y) * r[i] for pi, y, r in zip(p, ys, z)) + (lam * w[i] if i else 0.0) for i in range(k + 1)]
+        h = [[sum(pi * (1 - pi) * r[i] * r[j] for pi, r in zip(p, z)) + (lam if i == j and i else 0.0) + 1e-9
+              for j in range(k + 1)] for i in range(k + 1)]
+        step = _solve(h, g)
+        w = [a - b for a, b in zip(w, step)]
+        if max(abs(v) for v in step) < 1e-6:
+            break
+    coef = [w[j + 1] / sd[j] for j in range(k)]
+    return {"b": w[0] - sum(c * m for c, m in zip(coef, mu)), "w": coef}
+
+
+def _start(rec_today: float) -> float:
+    # how today started counts, but a red morning (a night out) is counted as 34%: it bounces back
+    return max(34.0, min(95.0, float(rec_today)))
+
+
+def _pct(xs: list[float], f: float) -> float:
+    return xs[min(len(xs) - 1, int(f * len(xs)))]
+
+
+def strain_limit(days: dict, d: str, rec_today: float | None, target: float | None) -> dict | None:
+    """The highest strain today that does not really hurt my chance of waking up with `target`
+    tomorrow, learned from all my own days: chance(tomorrow >= target) from strain today and how
+    today started (logistic regression). Never beyond the strains I actually did often enough."""
+    if target is None:
+        return None
+    rows = [r for r in next_rows(days) if r["date"] < d]
+    if len(rows) < MIN_DAYS:
+        return None
+    hit = [int(r["rec_tomorrow"] >= target) for r in rows]
+    if not 0 < sum(hit) < len(hit):
+        return None
+    xs = [[r["strain"], _start(r["rec_today"])] for r in rows]
+    try:
+        f = _logistic(xs, hit)
+    except ValueError:
+        return None
+    start = _start(rec_today if rec_today is not None else median(r["rec_today"] for r in rows))
+
+    def chance(s: float) -> float:
+        return _sig(f["b"] + f["w"][0] * s + f["w"][1] * start)
+
+    strains = sorted(r["strain"] for r in rows)
+    easy, top = round(_pct(strains, 0.1) * 2) / 2, int(_pct(strains, 0.95) * 2) / 2  # p10 / p95, steps of 0.5
+    ref = chance(easy)
+    limit = easy
+    s = easy
+    while s <= top + 1e-9:
+        if chance(s) >= ref - DROP or chance(s) >= MOST_DAYS:
+            limit = s
+        s += 0.5
+    # honest test: on later days, is this better than always guessing my usual chance?
+    brier_m, brier_0 = [], []
+    for lo, hi in _folds(len(rows)):
+        try:
+            fk = _logistic(xs[:lo], hit[:lo])
+        except ValueError:
+            continue
+        base = mean(hit[:lo])
+        for x, y in zip(xs[lo:hi], hit[lo:hi]):
+            brier_m.append((_sig(fk["b"] + fk["w"][0] * x[0] + fk["w"][1] * x[1]) - y) ** 2)
+            brier_0.append((base - y) ** 2)
+    bands = []
+    for lo, hi in [(0, 8), (8, 11), (11, 14), (14, 17), (17, 22)]:
+        sel = [h for r, h in zip(rows, hit) if lo <= r["strain"] < hi]
+        bands.append({"strain": f"{lo}-{hi if hi < 22 else 21}", "days": len(sel), "reached": sum(sel),
+                      "share": round(100 * sum(sel) / len(sel)) if sel else None})
+    per_point = (chance(min(top, easy + 1)) - ref) / max(0.5, min(top, easy + 1) - easy)
+    at_top = limit >= top
+    return {
+        "max_strain": limit, "target": target, "start": round(start), "days": len(rows),
+        "usual_chance": round(100 * mean(hit)), "chance_easy": round(100 * ref), "easy_strain": easy,
+        "chance_at_max": round(100 * chance(limit)), "top_strain": top, "no_drop_seen": at_top,
+        "chance_per_point": round(100 * per_point, 1),
+        "table": [{"strain": s, "chance": round(100 * chance(s))} for s in (6, 8, 10, 12, 14, 16, 18) if s <= top + 2],
+        "bands": bands,
+        "test": {"days": len(brier_m), "model": round(mean(brier_m), 3) if brier_m else None,
+                 "usual_chance": round(mean(brier_0), 3) if brier_0 else None},
+    }
 
 
 def evidence(days: dict) -> list[dict]:

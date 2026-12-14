@@ -534,6 +534,42 @@ def test_a_red_day_bounces_back_and_does_not_drag_tomorrow_down():
     assert all(r["date"] < last for r in model.next_rows(days)[:1])
 
 
+def _noisy_whoop(n=500, seed=2, per_point=-0.8):
+    """Like real WHOOP data: next-day recovery jumps around ±17% (sleep, stress...), strain
+    today only moves it a little (per_point per strain point)."""
+    import random
+    days = _synthetic_whoop(n, seed)
+    rnd, keys = random.Random(seed), sorted(days)
+    for k in keys:
+        days[k]["strain"] = round(min(20, max(3, rnd.gauss(12, 3.5))), 1)
+    for prev, k in zip(keys, keys[1:]):
+        days[k]["recovery"] = max(1, min(99, round(58 + per_point * (days[prev]["strain"] - 12) + rnd.gauss(0, 17))))
+    return days
+
+
+def test_strain_limit_comes_from_real_mornings_not_the_average():
+    """Nordin: the max strain for a green morning was far too strict. Inverting the average
+    prediction said 'out of reach even with a rest day', while he still wakes up green on about
+    a third of his days, hard or easy."""
+    from server import model
+    days = _noisy_whoop()
+    last = max(days)
+    m = model.fit(days)
+    old = model.options(m, days, last, 67)["max_strain"]
+    new = model.strain_limit(days, last, 60, 67)
+    assert old is None or old < 8
+    assert new["max_strain"] >= 12 and new["easy_strain"] <= new["max_strain"] <= new["top_strain"]
+    assert new["chance_easy"] - new["chance_at_max"] <= 10 or new["chance_at_max"] >= 60
+    assert sum(b["days"] for b in new["bands"]) == new["days"]
+    assert all(b["reached"] <= b["days"] for b in new["bands"])
+    # a lower target never gives a lower limit
+    assert model.strain_limit(days, last, 60, 50)["max_strain"] >= new["max_strain"] - 0.5
+    # where strain really hurts, the limit stays honest and low
+    strong = model.strain_limit(_synthetic_whoop(), max(_synthetic_whoop()), 60, 67)
+    assert strong["max_strain"] < 10 and strong["test"]["model"] < strong["test"]["usual_chance"]
+    assert model.strain_limit({k: days[k] for k in sorted(days)[:20]}, last, 60, 67) is None
+
+
 def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
     from server import coach, main
     seen = {}
@@ -548,6 +584,7 @@ def test_daily_plan_uses_the_model_and_target(client, monkeypatch):
     assert lim["target_tomorrow"] == 70 and lim["recovery_today_source"] == "measured"
     assert lim["history"] and lim["history"]["days"] > 0
     assert [r["strain"] for r in lim["strain_table"]][:2] == [4, 6]
+    assert lim["max_strain_source"] == "my_real_days" and lim["max_strain"] == lim["chance"]["max_strain"]
     assert seen["my_sleep_plan"] == {"bedtime": "22:30", "wake_time": "07:30"} and "_fits" not in seen["my_recovery_model"]
     assert len(p["plan"]) == 1 and p["tomorrow"]["date"] == "2026-11-25"
     rm = client.get("/api/recovery-model/2026-11-24?target=60").json()
