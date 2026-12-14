@@ -3,24 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0b0c">
+  <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6f7" media="(prefers-color-scheme: light)">
   <title>WHOOP AI Coach</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/vendor/chart.umd.js"></script>
 </head>
 <body>
   <header class="top">
-    <div>
-      <div class="eyebrow">My WHOOP</div>
-      <h1 class="accent-title">AI <span class="accent">Coach</span></h1>
-    </div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Training Coach</div>
     <span id="mode-badge" class="badge"></span>
   </header>
 
   <nav class="tabs" role="tablist">
     <a href="#today" data-tab="today">Today</a>
+    <a href="#log" data-tab="log">Log</a>
     <a href="#trends" data-tab="trends">Trends</a>
-    <a href="#workouts" data-tab="workouts">Sessions</a>
     <a href="#plans" data-tab="plans">Plans</a>
     <a href="#settings" data-tab="settings">Settings</a>
   </nav>
@@ -37,6 +35,10 @@
         <button class="icon-btn" id="next-day" aria-label="Next day">&#8250;</button>
         <input type="date" id="day-picker" aria-label="Pick a day">
       </div>
+      <div id="past-banner" class="past-banner" hidden>
+        <span id="past-text">Past day: what you add is saved on this date.</span>
+        <button class="linkbtn" id="to-today">Back to today</button>
+      </div>
 
       <div class="kpis">
         <div class="kpi kpi-hero" id="kpi-recovery">
@@ -51,13 +53,13 @@
 
       <h2>Last 7 days</h2>
       <div class="week" id="week-past"></div>
-      <h2>Coming up <span class="muted small" id="sched-label">(my schedule)</span></h2>
+      <h2>Coming up <span class="muted" id="sched-label"></span></h2>
       <div class="week" id="week-next"></div>
-      <p class="muted small">🎯 Set the recovery % you want on a day (e.g. 70 before a hard session). The coach plans the days before to get you there.</p>
+      <p class="muted small hint">Recovery goal per day (%). The plan for the days before works towards it.</p>
 
       <div class="card coach" id="coach-card">
-        <div class="coach-head">
-          <div class="eyebrow">Coach</div>
+        <div class="card-head">
+          <h3>Training plan</h3>
           <button class="btn primary" id="ask-coach">Make my plan</button>
         </div>
         <div class="coach-inputs">
@@ -69,9 +71,23 @@
         <div id="coach-body" class="muted">Fill in your goal and sleep, then press Make my plan.</div>
       </div>
 
+      <div class="card" id="train-card">
+        <div class="card-head"><h3>Training this day</h3><span class="muted small" id="train-sum"></span></div>
+        <ul id="train-list" class="entry-list"></ul>
+        <div class="row train-add">
+          <select id="t-tag" aria-label="Type">
+            <option value="gym">Gym</option><option value="cardio">Cardio</option><option value="rugby">Rugby</option>
+            <option value="match">Match</option><option value="other">Other</option>
+          </select>
+          <input id="t-time" type="time" aria-label="Start time">
+          <input id="t-min" type="number" min="1" max="600" step="5" inputmode="numeric" placeholder="min" aria-label="Minutes">
+          <button class="btn" id="t-add">Add</button>
+        </div>
+        <div class="row"><input id="t-note" type="text" placeholder="What you did, e.g. bench 5×5 100 kg, 5 km easy run"></div>
+      </div>
+
       <div class="card" id="food-card">
-        <div class="eyebrow">Food this day</div>
-        <p class="muted small">Log what you ate (pick a food, or just type it). The bars show what you still need today.</p>
+        <div class="card-head"><h3>Food this day</h3><span class="muted small" id="food-type"></span></div>
         <div id="food-summary" class="small"></div>
         <ul id="food-list" class="food-list"></ul>
         <div class="row food-add">
@@ -84,8 +100,12 @@
           <input id="food-text" type="text" placeholder="Or type it: 2 eggs and a bowl of rice">
           <button class="btn" id="food-text-add">Add</button>
         </div>
+        <div class="row food-meta">
+          <label class="inline small muted">Time <input id="food-time" type="time" aria-label="Time eaten"></label>
+          <button class="btn ghost" id="food-copy">Copy previous day</button>
+        </div>
         <details class="custom-food">
-          <summary class="small">+ Add my own product (from the label)</summary>
+          <summary class="small">Add my own product (from the label)</summary>
           <div class="row"><input id="cf-name" type="text" placeholder="Name, e.g. CU chicken breast spicy"></div>
           <div class="row cf-macros">
             <label class="small">Protein<input id="cf-p" type="number" min="0" max="100" step="0.1" inputmode="decimal"></label>
@@ -101,8 +121,8 @@
       </div>
 
       <details class="card" id="pantry-card">
-        <summary>What I have at home <span class="muted small">(the coach uses this first)</span></summary>
-        <p class="muted small">Search a food, fill in roughly how much you have (grams; empty if you don't know) and add it. Then press Save.</p>
+        <summary>Food at home <span class="muted small">used first in suggestions</span></summary>
+        <p class="muted small">Add what you have and roughly how many grams (leave empty if unsure), then Save.</p>
         <div class="row">
           <span class="combo"><input id="pantry-pick" type="text" enterkeyhint="done" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search, e.g. chicken" aria-label="Food at home" autocomplete="off"></span>
           <input id="pantry-g" type="number" min="0" step="50" inputmode="numeric" placeholder="g">
@@ -114,17 +134,17 @@
       </details>
 
       <details class="card" id="similar-card" open>
-        <summary>My similar days <span class="muted small">(what happened next)</span></summary>
+        <summary>Similar days <span class="muted small">what happened next</span></summary>
         <div id="similar"></div>
       </details>
 
       <details class="card">
-        <summary>After my hard days <span class="muted small">(strain ≥ 17)</span></summary>
+        <summary>After hard days <span class="muted small">strain ≥ 17</span></summary>
         <div id="hard-days"></div>
       </details>
 
       <div class="card">
-        <label for="day-note" class="eyebrow">Note for this day</label>
+        <label for="day-note" class="card-title">Note for this day</label>
         <div class="row">
           <input id="day-note" type="text" placeholder="e.g. sore shoulder, bad sleep, exam week">
           <button class="btn" id="save-note">Save</button>
@@ -147,15 +167,22 @@
       <details class="card"><summary>Table view</summary><div id="trend-table" class="table-wrap"></div></details>
     </section>
 
-    <!-- SESSIONS -->
-    <section id="tab-workouts" class="tab" hidden>
-      <p class="muted small">Tag each session as rugby, match, gym or cardio and add a note. The coach uses both.</p>
+    <!-- LOG -->
+    <section id="tab-log" class="tab" hidden>
+      <div class="card">
+        <div class="card-head"><h3>Fill in past days</h3>
+          <div class="seg seg-sm" id="log-range"><button data-n="7">7 d</button><button data-n="14" class="on">14 d</button><button data-n="30">30 d</button></div></div>
+        <p class="muted small">Tap a day to add what you ate and what you did on that date.</p>
+        <div id="log-days" class="table-wrap"></div>
+      </div>
+      <h2>Sessions</h2>
+      <p class="muted small">Tag each session and add a note. The coach uses both.</p>
       <div id="workout-list"></div>
     </section>
 
     <!-- PLANS -->
     <section id="tab-plans" class="tab" hidden>
-      <p class="muted small">Every plan the coach made, with your feedback. Use this to log what goes wrong and fix the worst problem each week.</p>
+      <p class="muted small">Every plan with your rating and feedback.</p>
       <div id="plan-list"></div>
     </section>
 

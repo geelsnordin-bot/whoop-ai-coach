@@ -12,12 +12,17 @@ rugby schedule (training Tue + Thu, match Sat).
 cardio days and the coach builds strength and fitness for when I play again. Switch in
 **Settings → Season and place**; each season keeps its own week. The time zone is set there too.
 
+**Filling in past days.** The **Log** tab lists the last 7, 14 or 30 days with what is logged
+(training, kcal, protein) and what is missing. Tap a day to add the food and training for that
+date afterwards: sessions without the WHOOP on, a meal time, a corrected amount, or one tap to
+copy the previous day's food. Macro targets and the day type follow the chosen date.
+
 Without keys the app runs on **demo data** (120 realistic days, including the example
 from the proposal: Sat 21 Nov match with strain 18.2, Sun 22 Nov recovery 38%).
 
 ![Today screen](docs/screenshot-today.png)
 
-*(The coach block in this screenshot is an example layout; real plans come from Claude.)*
+*(Demo data. The plan in the screenshot is an example layout; real plans come from Claude.)*
 
 ---
 
