@@ -610,3 +610,22 @@ def test_log_past_training_afterwards(client):
     assert any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
     assert client.delete(f"/api/workouts/{w['id']}").status_code == 200
     assert not any(x["id"] == w["id"] for x in client.get("/api/workouts?date=2026-11-23").json())
+
+
+def test_weekly_emart_list_fits_budget_and_macros(client):
+    assert client.get("/api/shopping?budget=100000").status_code == 400  # no weight yet
+    client.put("/api/settings", json={"weight_kg": 90})
+    r = client.get("/api/shopping?budget=150000").json()
+    assert r["fits"] and r["total"] <= 150000 and r["scale"] == 1.0
+    assert all(r["coverage"][m] >= 100 for m in ("protein", "carbs"))
+    assert {it["group"] for it in r["items"]} >= {"protein", "carbs", "veg", "fruit"}
+    assert sum(it["cost"] for it in r["items"]) == r["total"]
+    assert client.get("/api/shopping").json()["budget"] == 150000  # budget is remembered
+    # small budget: list shrinks, protein is kept higher than carbs, and it says what the full list costs
+    small = client.get("/api/shopping?budget=60000").json()
+    assert small["scale"] < 1 and small["min_budget_full"] > 60000
+    assert small["coverage"]["protein"] > small["coverage"]["carbs"]
+    assert client.get("/api/shopping?budget=500").status_code == 400
+    # food at home makes the list cheaper
+    client.put("/api/pantry", json={"items": {"Chicken breast (cooked / ready pack)": 1500}, "other": ""})
+    assert client.get("/api/shopping?budget=150000").json()["total"] < r["total"]
