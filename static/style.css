@@ -1,56 +1,31 @@
-/* Training Coach: a calm, data-first look.
-   System font, flat surfaces, hairline borders, one accent colour (blue).
-   Green / amber / red are used only for recovery zones. Follows the phone's light or dark mode. */
+/* Training Coach: warm dark ("4A Soft", chosen 14 Dec).
+   Warm charcoal, soft rounded cards, light-weight numbers, one orange accent.
+   Green / amber / red are used only for recovery zones. */
 :root {
   color-scheme: dark;
-  --bg: #0f1012;
-  --surface: #17191c;
-  --surface-2: #1e2125;
-  --border: #2a2e33;
-  --border-strong: #3a3f46;
-  --text: #ecedee;
-  --text-2: #b3b7bd;
-  --muted: #7f858d;
-  --accent: #5b9bff;
-  --accent-soft: rgba(91, 155, 255, .14);
-  --btn: #ecedee;
-  --btn-ink: #0f1012;
-  --good: #3fb37f;
-  --warn: #d7a63a;
-  --bad: #e2574c;
-  --good-ink: #5fcf98;
-  --warn-ink: #e6bb5c;
-  --bad-ink: #f07a70;
-  --strain: #5b9bff;
-  --shadow: 0 8px 24px rgba(0, 0, 0, .45);
-  --radius: 8px;
-  --radius-sm: 6px;
+  --bg: #141210;
+  --surface: #1f1c19;
+  --surface-2: #2a2622;
+  --border: #2f2a25;
+  --border-strong: #463f37;
+  --text: #f5efe8;
+  --text-2: #cbbfb2;
+  --muted: #8f8478;
+  --accent: #ff8a50;
+  --accent-soft: rgba(255, 138, 80, .14);
+  --btn: #ff8a50;
+  --btn-ink: #1a0e06;
+  --good: #7ccf8a;
+  --warn: #f2c14e;
+  --bad: #ef6a5b;
+  --good-ink: #93dba0;
+  --warn-ink: #f5cd6b;
+  --bad-ink: #f2857a;
+  --strain: #ff9b6b;
+  --shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  --radius: 20px;
+  --radius-sm: 14px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f5f6f7;
-    --surface: #ffffff;
-    --surface-2: #f0f1f3;
-    --border: #e1e3e6;
-    --border-strong: #c9ccd1;
-    --text: #16181b;
-    --text-2: #43474e;
-    --muted: #6c727a;
-    --accent: #2563eb;
-    --accent-soft: rgba(37, 99, 235, .09);
-    --btn: #16181b;
-    --btn-ink: #ffffff;
-    --good: #23985f;
-    --warn: #c28a12;
-    --bad: #d23f31;
-    --good-ink: #1d7f4f;
-    --warn-ink: #9a6c08;
-    --bad-ink: #c0392b;
-    --strain: #2563eb;
-    --shadow: 0 8px 24px rgba(20, 24, 30, .12);
-  }
 }
 
 * { box-sizing: border-box; }
@@ -107,7 +82,6 @@ details.card > summary .small { font-weight: 400; }
 #day-sub { margin-top: 1px; }
 #day-picker { width: 36px; height: 36px; padding: 0 6px; color: transparent; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
 #day-picker::-webkit-datetime-edit { display: none; }
-@media (prefers-color-scheme: dark) { #day-picker::-webkit-calendar-picker-indicator { filter: invert(.8); } }
 .icon-btn { width: 36px; height: 36px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 .past-banner { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; color: var(--text-2);
@@ -326,4 +300,37 @@ details.tp-why ul { margin: 4px 0; padding-left: 18px; }
   .wd .t { font-size: 11px; }
   .card { padding: 12px 14px; }
   .log-table td, .log-table th { padding: 7px 4px; }
+}
+
+/* ---- 4A Soft: soft cards with a hairline edge, light numbers ---- */
+.brand-mark { border-radius: 50%; }
+.tabs { border-bottom: 0; }
+.tabs a { border: 0; border-radius: 99px; margin: 6px 2px; padding: 8px 10px; }
+.tabs a.on { background: var(--surface-2); color: var(--text); }
+.card, .kpi, .wd { border: 0; box-shadow: inset 0 0 0 1px var(--border); }
+.card { padding: 18px 20px; }
+.kpis { gap: 10px; background: transparent; border: 0; overflow: visible; }
+.kpi { border-radius: 18px; }
+.kpi-hero { border-radius: 22px; padding: 16px 20px; }
+.kpi-hero::before { display: none; }
+.kpi-hero .kpi-value { font-size: 80px; font-weight: 200; letter-spacing: -.03em; }
+.kpi-hero.good .kpi-value { color: var(--good); }
+.kpi-hero.warn .kpi-value { color: var(--warn); }
+.kpi-hero.bad .kpi-value { color: var(--bad); }
+.kpi-value { font-weight: 400; }
+.day-title, .tp-title { font-weight: 400; }
+.wd { border-radius: 14px; }
+.wd.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+.tp-nums { border-radius: 14px; }
+.btn { border-radius: 99px; }
+.btn.primary:hover { opacity: .9; }
+input[type=text], input[type=search], input[type=number], input[type=time], select, textarea { border-radius: 12px; background: #181513; }
+.seg { border-radius: 99px; }
+.past-banner { border-radius: 14px; }
+.toast { border-radius: 99px; font-weight: 600; }
+#day-picker::-webkit-calendar-picker-indicator { filter: invert(.8); }
+@media (max-width: 430px) {
+  .kpi-hero .kpi-value { font-size: 68px; }
+  .card { padding: 16px; }
+  .tabs a { padding: 8px 6px; margin: 6px 1px; }
 }
