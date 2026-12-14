@@ -144,5 +144,5 @@ def load(end: dt.date | None = None) -> None:
             ":sleep_performance, :source, :respiratory_rate, :spo2, :skin_temp) ON CONFLICT(date) DO NOTHING",
             day_rows)
         c.executemany(
-            "INSERT INTO workouts VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :avg_hr, "
+            "INSERT INTO workouts(id, date, start, end_time, sport_name, strain, avg_hr, max_hr, kilojoule, distance_m, tag, note, source) VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :avg_hr, "
             ":max_hr, :kilojoule, :distance_m, :tag, :note, :source) ON CONFLICT(id) DO NOTHING", workouts)

@@ -17,6 +17,7 @@
   <nav class="tabs" role="tablist">
     <a href="#today" data-tab="today">Today</a>
     <a href="#log" data-tab="log">Log</a>
+    <a href="#history" data-tab="history">History</a>
     <a href="#trends" data-tab="trends">Trends</a>
     <a href="#plans" data-tab="plans">Plans</a>
     <a href="#settings" data-tab="settings">Settings</a>
@@ -132,6 +133,17 @@
         <button class="btn primary" id="pantry-save">Save</button>
       </details>
 
+      <details class="card" id="shop-card">
+        <summary>Weekly shopping at E-Mart <span class="muted small">for your budget</span></summary>
+        <p class="muted small">Give your budget for this week. The list covers your protein, carbs and fat for the next 7 days at the lowest price, minus what you already have at home.</p>
+        <div class="row">
+          <label class="small" for="shop-budget" style="align-self:center">Budget (won)</label>
+          <input id="shop-budget" type="number" min="10000" max="2000000" step="5000" inputmode="numeric" placeholder="100000">
+          <button class="btn primary" id="shop-make">Make my list</button>
+        </div>
+        <div id="shop-out" class="small"></div>
+      </details>
+
       <details class="card" id="similar-card" open>
         <summary>Similar days <span class="muted small">what happened next</span></summary>
         <div id="similar"></div>
@@ -177,6 +189,26 @@
       <h2>Sessions</h2>
       <p class="muted small">Tag each session and add a note. The coach uses both.</p>
       <div id="workout-list"></div>
+    </section>
+
+    <!-- HISTORY: what I trained and the recovery that followed -->
+    <section id="tab-history" class="tab" hidden>
+      <div class="card" id="effect-card">
+        <div class="card-head"><h3>Since I started with the app</h3></div>
+        <div id="effect-body" class="muted small">Loading…</div>
+        <div class="row effect-start">
+          <label class="inline small muted">Started on <input id="effect-start" type="date"></label>
+          <button class="btn ghost sm" id="effect-start-reset">Use first plan</button>
+        </div>
+        <div class="chart"><canvas id="c-effect" aria-label="Recovery before and since the app"></canvas></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>What I trained</h3>
+          <div class="seg seg-sm" id="hist-range"><button data-n="14">14 d</button><button data-n="30" class="on">30 d</button><button data-n="90">90 d</button></div></div>
+        <p class="muted small">From WHOOP: sport, strain and time. WHOOP does not know which muscles you trained, so tap a session to tag them. Grey tags are guessed from your note or that day's plan.</p>
+        <div id="hist-days"></div>
+      </div>
     </section>
 
     <!-- PLANS -->

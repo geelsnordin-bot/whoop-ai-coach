@@ -64,6 +64,7 @@ function showTab() {
   if (tab === "today") loadDay();
   if (tab === "trends") loadTrends();
   if (tab === "log") loadLog();
+  if (tab === "history") loadHistory();
   if (tab === "plans") loadPlans();
   if (tab === "settings") loadSettings();
 }
@@ -621,6 +622,64 @@ $("#pantry-save").onclick = async () => {
   toast("Saved what you have at home");
 };
 
+// ---------- weekly shopping at E-Mart ----------
+const won = (n) => "₩" + Math.round(n).toLocaleString("en-US");
+const SHOP_GROUP = { protein: "Protein", carbs: "Carbs", veg: "Vegetables", fruit: "Fruit", fat: "Fats" };
+
+async function makeShopList(budget) {
+  const out = $("#shop-out");
+  out.innerHTML = `<p class="muted">Making your list…</p>`;
+  try {
+    const r = await api("/api/shopping" + (budget ? `?budget=${budget}` : ""));
+    $("#shop-budget").value = r.budget;
+    out.innerHTML = shopHtml(r);
+  } catch (err) {
+    out.innerHTML = `<div class="gaps">${esc(err.message)}</div>`;
+  }
+}
+
+function shopHtml(r) {
+  const cov = (m) => `${r.coverage[m]}%`;
+  const types = r.days.map((d) => d.type).reduce((a, t) => ({ ...a, [t]: (a[t] || 0) + 1 }), {});
+  const head = r.fits
+    ? `<b>${won(r.total)}</b> of ${won(r.budget)} <span class="muted">(${won(r.left)} left)</span>`
+    : `<b class="tag bad">${won(r.total)}</b> is over your ${won(r.budget)} budget`;
+  let rows = "", group = "";
+  for (const it of r.items) {
+    if (it.group !== group) {
+      group = it.group;
+      rows += `<tr><th colspan="3">${SHOP_GROUP[group]}</th></tr>`;
+    }
+    rows += `<tr><td>${it.count} × ${esc(it.name)}${it.keeps ? ` <span class="muted">· lasts 2+ weeks</span>` : ""}</td>
+      <td class="num muted">${it.protein} g P</td><td class="num">${won(it.cost)}</td></tr>`;
+  }
+  const short = r.scale < 1
+    ? `<div class="gaps">Your budget covers about ${cov("protein")} of your protein and ${cov("carbs")} of your carbs this week. Everything would cost about <b>${won(r.min_budget_full)}</b>. Protein is kept as high as possible.</div>`
+    : "";
+  const extras = r.extras.length
+    ? `<div class="gaps">Money left? Good extras: <ul>${r.extras.map((e) => `<li>${esc(e.name)} <span class="muted">${won(e.price)}</span></li>`).join("")}</ul></div>`
+    : "";
+  const home = r.at_home.length ? `<p class="muted">Already counted from Food at home: ${r.at_home.map((h) => `${esc(h.food)} ${Math.round(h.grams)} g`).join(", ")}.</p>` : "";
+  return `<p>${head}</p>
+    <p class="muted">Next 7 days: ${Object.entries(types).map(([t, n]) => `${n}× ${esc(t)}`).join(", ")}.
+      Per day you need about ${r.need_day.protein} g protein, ${r.need_day.carbs} g carbs, ${r.need_day.fat} g fat.
+      This list gives ${cov("protein")} protein, ${cov("carbs")} carbs, ${cov("fat")} fat of the week.</p>
+    ${short}${home}
+    <div class="table-wrap"><table class="todo"><tbody>${rows}</tbody>
+      <tfoot><tr><td><b>Total</b></td><td></td><td class="num"><b>${won(r.total)}</b></td></tr></tfoot></table></div>
+    ${extras}
+    <p class="muted">${esc(r.price_note)} Cheapest protein per gram is bought first.</p>`;
+}
+
+$("#shop-make").onclick = () => {
+  const b = +$("#shop-budget").value;
+  if (!b || b < 10000) { toast("Give a budget of at least 10,000 won"); return; }
+  makeShopList(b);
+};
+$("#shop-card").addEventListener("toggle", (e) => {
+  if (e.target.open && !$("#shop-out").innerHTML) makeShopList();
+});
+
 // ---------- trends ----------
 function css(v) {
   return getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -758,6 +817,124 @@ async function loadWorkouts() {
     };
     $("select", el).onchange = (e) => save({ tag: e.target.value });
     $("input", el).onchange = (e) => save({ note: e.target.value });
+  });
+}
+
+// ---------- history: what I trained, and the recovery the next morning ----------
+state.histRange = 30;
+const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+const signed = (v, unit = "") => (v == null ? "–" : `${v > 0 ? "+" : ""}${v}${unit}`);
+
+function dayWhat(d) {
+  if (d.muscles.length) return d.muscles.map(cap).join(" + ");
+  if (!d.sessions.length) return "Rest";
+  return cap(typeLabel(d.type));
+}
+
+async function loadHistory() {
+  loadEffect();
+  const h = await api("/api/history?n=" + state.histRange);
+  state.muscleList = h.muscles;
+  $("#hist-days").innerHTML = h.days.map((d) => {
+    const sessions = d.sessions.map((s) => {
+      const meta = [s.time, s.minutes ? `${s.minutes} min` : "", s.strain != null ? `strain ${s.strain}` : "",
+        s.source === "manual" ? "added by you" : s.source === "whoop" ? "WHOOP" : ""].filter(Boolean).join(" · ");
+      const chips = (s.tag === "gym" || s.tag === "other" || s.muscles.length)
+        ? `<div class="mchips" data-id="${esc(s.id)}">${h.muscles.map((m) => `<button class="mchip ${s.muscles.includes(m) ? (s.muscles_guessed ? "guess" : "on") : ""}" data-m="${m}">${esc(m)}</button>`).join("")}</div>` : "";
+      return `<div class="hsess"><b>${esc(s.sport_name || "Workout")}</b> <span class="muted small">${esc(meta)}</span>
+        ${s.note ? `<div class="small muted">${esc(s.note)}</div>` : ""}${chips}</div>`;
+    }).join("");
+    const plan = d.plan ? `<div class="small"><span class="muted">Plan:</span> ${esc(d.plan.title || d.plan.type || "")}${d.plan.target_strain != null ? `, strain ${d.plan.target_strain}` : ""}
+      ${d.followed_plan === true ? `<span class="tag ok">followed</span>` : d.followed_plan === false ? `<span class="tag bad">not followed</span>` : ""}
+      ${d.plan.expected_recovery != null ? `<span class="muted"> · predicted next morning ${d.plan.expected_recovery}%</span>` : ""}</div>` : "";
+    return `<details class="hday${d.with_app ? " with-app" : ""}">
+      <summary><span class="hdate"><b>${d.weekday}</b> <span class="muted">${fmtDate(d.date, { day: "numeric", month: "short" })}</span></span>
+        <span class="hwhat ${d.muscles.length ? "" : typeClass(d.type)}">${esc(dayWhat(d))}</span>
+        <span class="hstrain muted small">${d.strain != null ? `strain ${d.strain}` : ""}</span>
+        <span class="hnext" title="Recovery the next morning">${d.next_recovery != null ? "→ " + recCell(d.next_recovery) : `<span class="muted small">${d.date === state.status.today ? "tomorrow" : "–"}</span>`}</span></summary>
+      <div class="hbody">${sessions || `<p class="muted small">No sessions.</p>`}${plan}</div></details>`;
+  }).join("");
+  $$("#hist-days .mchips").forEach((box) => $$(".mchip", box).forEach((b) => (b.onclick = async () => {
+    // Tapping a guessed tag confirms the guess first; after that taps toggle.
+    const guessed = $$(".mchip.guess", box).map((x) => x.dataset.m);
+    let set = new Set($$(".mchip.on", box).map((x) => x.dataset.m));
+    if (guessed.length) set = new Set(guessed);
+    if (!guessed.length || !guessed.includes(b.dataset.m)) set.has(b.dataset.m) ? set.delete(b.dataset.m) : set.add(b.dataset.m);
+    // "full body" and single groups exclude each other
+    if (set.has(b.dataset.m)) b.dataset.m === "full body" ? (set = new Set(["full body"])) : set.delete("full body");
+    try {
+      await api(`/api/workouts/${encodeURIComponent(box.dataset.id)}`, { method: "PATCH", body: { muscles: [...set] } });
+      toast("Saved");
+      loadHistory();
+    } catch (err) {
+      toast(err.message);
+    }
+  })));
+}
+$$("#hist-range button").forEach((b) => (b.onclick = () => {
+  state.histRange = +b.dataset.n;
+  $$("#hist-range button").forEach((x) => x.classList.toggle("on", x === b));
+  loadHistory();
+}));
+
+async function loadEffect(e) {
+  e = e || await api("/api/history/effect");
+  $("#effect-start").value = e.start || "";
+  $("#effect-start-reset").hidden = e.start_source !== "set by you";
+  if (!e.before) {
+    $("#effect-body").innerHTML = `<p>${esc(e.caveat)}</p>`;
+  } else {
+    const b = e.before, a = e.after, c = e.change || {}, p = e.plans;
+    const row = (label, k, unit, better) => {
+      const ch = c[k];
+      const cls = ch == null || ch === 0 || !better ? "" : (ch > 0) === (better === "up") ? "up-good" : "up-bad";
+      return `<tr><td>${label}</td><td class="num">${b[k] ?? "–"}${b[k] != null ? unit : ""}</td><td class="num"><b>${a[k] ?? "–"}${a[k] != null ? unit : ""}</b></td><td class="num ${cls}">${signed(ch, unit === "%" ? " pts" : unit)}</td></tr>`;
+    };
+    const span = (x) => `${fmtDate(x.from, { day: "numeric", month: "short" })} – ${fmtDate(x.to, { day: "numeric", month: "short" })}`;
+    $("#effect-body").classList.remove("muted");
+    $("#effect-body").innerHTML = `<div class="table-wrap"><table class="effect-table">
+      <thead><tr><th></th><th class="num">Before</th><th class="num">With app</th><th class="num">Change</th></tr></thead>
+      <tbody>${row("Recovery (avg)", "recovery", "%", "up")}${row("Green days", "green_pct", "%", "up")}${row("Red days", "red_pct", "%", "down")}
+      ${row("HRV", "hrv", " ms", "up")}${row("Resting HR", "rhr", " bpm", "down")}${row("Strain (avg)", "strain", "", "")}${row("Sleep", "sleep_hours", " h", "up")}</tbody></table></div>
+      <p class="muted small">Before: ${span(b)} (${b.days} days with recovery). With the app: ${span(a)} (${a.days} days).</p>
+      ${p && p.days_with_plan ? `<ul class="small effect-plans">
+        <li>${p.days_with_plan} day${p.days_with_plan > 1 ? "s" : ""} with a plan.</li>
+        ${p.predictions_checked ? `<li>Predicted vs real recovery next morning: off by <b>${p.predicted_vs_actual_error} points</b> on average (${p.predictions_checked} checked).</li>` : ""}
+        ${p.targets_checked ? `<li>Recovery goal reached on <b>${p.targets_met} of ${p.targets_checked}</b> mornings.</li>` : ""}
+        ${p.followed || p.not_followed ? `<li>Next-morning recovery when I followed the plan (strain within ±${p.follow_margin}): <b>${p.next_recovery_when_followed ?? "–"}${p.next_recovery_when_followed != null ? "%" : ""}</b> (${p.followed} d), when I did not: <b>${p.next_recovery_when_not_followed ?? "–"}${p.next_recovery_when_not_followed != null ? "%" : ""}</b> (${p.not_followed} d).</li>` : ""}
+      </ul>` : ""}
+      <p class="muted small">${esc(e.caveat)}</p>`;
+  }
+  drawEffectChart(e);
+}
+$("#effect-start").onchange = async (ev) => loadEffect(await api("/api/history/start", { method: "PUT", body: { date: ev.target.value || null } }));
+$("#effect-start-reset").onclick = async () => loadEffect(await api("/api/history/start", { method: "PUT", body: {} }));
+
+async function drawEffectChart(e) {
+  if (!window.Chart || !e.before) {
+    $("#c-effect").parentElement.hidden = true;
+    return;
+  }
+  $("#c-effect").parentElement.hidden = false;
+  const rows = (await api(`/api/days?n=${Math.min(120, Math.round((new Date(e.after.to) - new Date(e.before.from)) / 864e5) + 1)}`)).filter((r) => r.date >= e.before.from);
+  const grey = css("--muted"), blue = css("--strain"), ink = css("--text-2"), grid = css("--border");
+  const before = rows.map((r) => (r.date < e.start ? r.recovery : null));
+  const after = rows.map((r, i) => (r.date >= e.start || rows[i + 1]?.date === e.start ? r.recovery : null));
+  const avgLine = (val, from, to) => rows.map((r) => (r.date >= from && r.date <= to ? val : null));
+  state.charts["c-effect"]?.destroy();
+  state.charts["c-effect"] = new Chart($("#c-effect"), {
+    type: "line",
+    data: { labels: rows.map((r) => fmtDate(r.date, { day: "numeric", month: "short" })), datasets: [
+      { label: "Before", data: before, borderColor: grey, borderWidth: 1.5, pointRadius: 0, tension: 0.3 },
+      { label: "With the app", data: after, borderColor: blue, borderWidth: 2, pointRadius: 0, tension: 0.3 },
+      { label: "Average before", data: avgLine(e.before.recovery, e.before.from, e.before.to), borderColor: grey, borderDash: [5, 4], borderWidth: 1, pointRadius: 0 },
+      { label: "Average with the app", data: avgLine(e.after.recovery, e.after.from, e.after.to), borderColor: blue, borderDash: [5, 4], borderWidth: 1, pointRadius: 0 },
+    ] },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, spanGaps: true,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { display: true, labels: { color: ink, boxWidth: 14, font: { size: 11 } } }, tooltip: { displayColors: false, filter: (c) => c.datasetIndex < 2 && c.raw != null, callbacks: { label: (c) => `Recovery ${c.raw}%` } } },
+      scales: { x: { grid: { display: false }, ticks: { color: ink, maxRotation: 0, autoSkipPadding: 12 } },
+                y: { min: 0, max: 100, grid: { color: grid }, border: { display: false }, ticks: { color: ink, maxTicksLimit: 5 } } } },
   });
 }
 

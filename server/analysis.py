@@ -232,6 +232,8 @@ class Data:
                         "strain": r and r["strain"], "sleep_hours": r and r["sleep_hours"],
                         "type": self.day_type(d),
                         "target_recovery": self.targets.get(d),
+                        "muscles_trained": sorted({m for w in self.workouts.get(d, [])
+                                                   for m in (w.get("muscles") or "").split(",") if m}),
                         "notes": [w["note"] for w in self.workouts.get(d, []) if w.get("note")]
                         + ([self.notes[d]] if d in self.notes else [])})
         return out

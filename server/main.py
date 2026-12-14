@@ -29,7 +29,7 @@ def _load_env(path: Path) -> None:
 
 _load_env(APP_DIR / ".env")
 
-from . import analysis, coach, db, demo_data, model, nutrition, whoop  # noqa: E402
+from . import analysis, coach, db, demo_data, history, model, nutrition, shopping, whoop  # noqa: E402
 
 from contextlib import asynccontextmanager  # noqa: E402
 
@@ -269,6 +269,7 @@ class ManualWorkout(BaseModel):
     minutes: Optional[int] = None
     strain: Optional[float] = None      # my own guess, 0-21 (optional)
     note: Optional[str] = None
+    muscles: Optional[list[str]] = None  # e.g. ["chest", "shoulders"]
 
 
 @app.post("/api/workouts")
@@ -288,10 +289,10 @@ def add_workout(w: ManualWorkout):
     row = {"id": "manual-" + secrets.token_hex(6), "date": w.date, "start": start.isoformat(),
            "end_time": end.isoformat() if end else None, "sport_name": names[w.tag],
            "strain": round(w.strain, 1) if w.strain is not None else None, "tag": w.tag,
-           "note": (w.note or "").strip()[:500] or None}
+           "note": (w.note or "").strip()[:500] or None, "muscles": _muscles(w.muscles)}
     with db.session() as c:
-        c.execute("INSERT INTO workouts(id, date, start, end_time, sport_name, strain, tag, note, source) "
-                  "VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :tag, :note, 'manual')", row)
+        c.execute("INSERT INTO workouts(id, date, start, end_time, sport_name, strain, tag, note, muscles, source) "
+                  "VALUES (:id, :date, :start, :end_time, :sport_name, :strain, :tag, :note, :muscles, 'manual')", row)
     return db.rows("SELECT * FROM workouts WHERE id = ?", (row["id"],))[0]
 
 
@@ -339,9 +340,19 @@ def log_status(n: int = 14):
     return out
 
 
+def _muscles(ms: Optional[list[str]]) -> Optional[str]:
+    if ms is None:
+        return None
+    bad = [m for m in ms if m not in history.MUSCLES]
+    if bad:
+        raise HTTPException(400, f"muscle groups must be among {history.MUSCLES}")
+    return ",".join(m for m in history.MUSCLES if m in ms)
+
+
 class WorkoutPatch(BaseModel):
     tag: Optional[str] = None
     note: Optional[str] = None
+    muscles: Optional[list[str]] = None
 
 
 @app.patch("/api/workouts/{wid}")
@@ -355,7 +366,41 @@ def patch_workout(wid: str, p: WorkoutPatch):
             c.execute("UPDATE workouts SET tag = ? WHERE id = ?", (p.tag, wid))
         if p.note is not None:
             c.execute("UPDATE workouts SET note = ? WHERE id = ?", (p.note.strip()[:500], wid))
+        if p.muscles is not None:
+            c.execute("UPDATE workouts SET muscles = ? WHERE id = ?", (_muscles(p.muscles), wid))
     return db.rows("SELECT * FROM workouts WHERE id = ?", (wid,))[0]
+
+
+# ---- history: what I trained and the recovery that followed --------------------
+
+@app.get("/api/history")
+def training_history(n: int = 30, end: Optional[str] = None):
+    """Per day, newest first: what I trained (sport, muscle groups, strain, time), the plan
+    for that day if there was one, and my recovery the next morning."""
+    n = max(1, min(n, 400))
+    if end:
+        _check_date(end)
+    return {"muscles": history.MUSCLES, "days": history.day_rows(min(end or today(), today()), n)}
+
+
+@app.get("/api/history/effect")
+def history_effect():
+    """Before vs since I started using the app's plans, and predicted vs actual recovery."""
+    return history.effect(today())
+
+
+class CoachStart(BaseModel):
+    date: Optional[str] = None   # empty = use the day of my first plan
+
+
+@app.put("/api/history/start")
+def set_coach_start(b: CoachStart):
+    if b.date:
+        _check_date(b.date)
+        db.set_setting("coach_start", b.date)
+    else:
+        db.delete_setting("coach_start")
+    return history_effect()
 
 
 class Note(BaseModel):
@@ -701,6 +746,22 @@ def put_pantry(p: Pantry):
     data = {"items": items, "other": p.other.strip()[:300]}
     db.set_setting("pantry", data)
     return data
+
+
+@app.get("/api/shopping")
+def shopping_list(budget: Optional[int] = None):
+    """What to buy at E-Mart this week for my budget (won), from my macro targets for the next 7 days."""
+    if budget is None:
+        budget = db.get_setting("shopping_budget") or 100000
+    elif not 10000 <= budget <= 2000000:
+        raise HTTPException(400, "budget must be between 10,000 and 2,000,000 won")
+    else:
+        db.set_setting("shopping_budget", budget)
+    weight = routine()["weight_kg"]
+    if not weight:
+        raise HTTPException(400, "Set your weight in Settings first, then the list can match your macros")
+    days = shopping.week_days(today(), db.get_schedule(), db.get_season())
+    return shopping.make_list(budget, weight, days, get_pantry())
 
 
 @app.get("/api/food/{date}")
