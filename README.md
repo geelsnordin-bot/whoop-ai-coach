@@ -156,10 +156,13 @@ whose *average* prediction still reaches the target was far too strict: night-to
 "out of reach even with a rest day", while I still wake up green on plenty of hard days. Now
 `model.strain_limit` fits, on all my days, the **chance** of waking up with the target from strain
 today and how today started (logistic regression, a red morning counted as 34% so a night out does
-not carry over). Max strain = the hardest day where that chance is still 60%+ or at most 10 points
+not carry over). Max strain = the hardest day where that chance is still 50%+ or at most 15 points
 below an easy day (my 10th-percentile strain), never above strains I did often enough (95th
 percentile). It is tested on later days against "always my usual chance", and the card shows how
 many days I really reached the target per strain range.
+15 Dec: recent weeks weigh more (half-life 45 days, old days keep at least 25%), and my own
+proof wins: if in the last 3 weeks I woke up with the target twice after strain X or higher, the
+limit is at least X.
 
 Both steps are ridge regressions in plain Python; the penalty is chosen by rolling
 cross-validation (always tested on later days). Trends → *My recovery model* shows the
