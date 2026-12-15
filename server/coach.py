@@ -89,7 +89,9 @@ respiratory rate, SpO2 and skin temperature, fitted on all his history). It give
 tomorrow, "strain_table" (the model's AVERAGE expected recovery tomorrow for each strain today) and "max_strain". \
 "max_strain" comes from "today_limit.chance": learned from his real next mornings, his chance of waking up with \
 the target after each strain (chance.table), compared with an easy day (chance_easy). max_strain is the highest \
-strain where that chance stays within 10 points of an easy day or is still 60%+. Tomorrow's recovery depends far \
+strain where that chance stays within 15 points of an easy day or is still 50%+ (recent weeks weigh more), and \
+never lower than "proven_strain": the 2nd-hardest strain after which he really woke up with the target in the \
+last 3 weeks ("recent_hits"). When proven_strain set the limit, say that his own recent days show it. Tomorrow's recovery depends far \
 more on sleep than on strain, so do not treat the average in strain_table as a hard limit; when you explain the \
 limit, quote the chance (e.g. "about 45% chance of green, 50% on a rest day"). Keep target_strain at or below max_strain (aim a little under it) \
 and choose the session so it fits: about strain 6-9 is easy cardio or light technique, 10-13 a normal gym \

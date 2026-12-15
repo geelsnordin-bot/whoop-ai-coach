@@ -332,8 +332,9 @@ function showLimit(rm) {
     : `Max strain today <b>${lim.max_strain}</b> <span class="muted">for ≥${lim.target_tomorrow}% tomorrow${ch ? ` · ${ch.chance_at_max}% chance` : ""}</span>`;
   const chance = !ch ? "" : `<p><b>From my real mornings</b> (${ch.days} days): chance of waking up with ≥${ch.target}%
     after an easy day (strain ${ch.easy_strain}) is ${ch.chance_easy}%, at strain ${ch.max_strain} it is ${ch.chance_at_max}%.
-    Limit = the hardest day where my chance is still 60%+ or at most 10 points below an easy day.
+    Limit = the hardest day where my chance is still 50%+ or at most 15 points below an easy day (recent weeks count more).
     ${ch.no_drop_seen ? `That holds up to strain ${ch.top_strain}, the hardest I did often enough to tell.` : ""}</p>
+    ${ch.proven_strain != null && ch.proven_strain > ch.fitted_max_strain ? `<p><b>My own proof:</b> the last 3 weeks I woke up with ≥${ch.target}% after strain ${ch.recent_hits.map((h) => h.strain).sort((x, y) => y - x).slice(0, 3).join(", ")}, so the limit is at least ${ch.proven_strain} (the fit alone said ${ch.fitted_max_strain}).</p>` : ""}
     <div class="strain-row">${ch.table.map((r) => `<span class="chip-s ${r.strain <= ch.max_strain ? "ok" : ""}">${r.strain} → ${r.chance}%</span>`).join("")}</div>
     <p class="muted">Days I really reached ≥${ch.target}%: ${ch.bands.filter((b) => b.days).map((b) => `strain ${b.strain}: ${b.reached}/${b.days}`).join(" · ")}</p>`;
   const h = lim.history;

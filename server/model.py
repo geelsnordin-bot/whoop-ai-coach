@@ -307,8 +307,11 @@ def from_history(days: dict, d: str, rec_today: float | None, target: float | No
 # green?" then says: almost none. But on a normal day I wake up green quite often anyway. The
 # question that matters is: how much does strain today lower my CHANCE of waking up green?
 
-DROP = 0.10       # OK if my chance stays within 10 points of an easy day's chance...
-MOST_DAYS = 0.60  # ...or if I still wake up with the target on most days (60%+)
+DROP = 0.15       # OK if my chance stays within 15 points of an easy day's chance...
+MOST_DAYS = 0.50  # ...or if I still wake up with the target on at least half of such days
+HALF_LIFE = 45    # days: recent weeks count more (how I train and sleep now), old days keep
+MIN_WEIGHT = 0.25 # at least a quarter weight, so all my history still counts
+RECENT = 21       # days: what I really did lately overrides the fit (my own proof)
 MIN_DAYS = 30
 
 
@@ -316,8 +319,9 @@ def _sig(z: float) -> float:
     return 1 / (1 + 2.718281828459045 ** -max(-30.0, min(30.0, z)))
 
 
-def _logistic(xs: list[list[float]], ys: list[int], lam: float = 1.0) -> dict:
-    """Logistic regression (Newton's method, small penalty), in plain Python."""
+def _logistic(xs: list[list[float]], ys: list[int], lam: float = 1.0, ws: list[float] | None = None) -> dict:
+    """Logistic regression (Newton's method, small penalty, optional weight per day), in plain Python."""
+    ws = ws or [1.0] * len(ys)
     k = len(xs[0])
     mu = [mean(x[j] for x in xs) for j in range(k)]
     sd = [pstdev([x[j] for x in xs]) or 1.0 for j in range(k)]
@@ -325,8 +329,9 @@ def _logistic(xs: list[list[float]], ys: list[int], lam: float = 1.0) -> dict:
     w = [0.0] * (k + 1)
     for _ in range(30):
         p = [_sig(sum(a * b for a, b in zip(w, r))) for r in z]
-        g = [sum((pi - y) * r[i] for pi, y, r in zip(p, ys, z)) + (lam * w[i] if i else 0.0) for i in range(k + 1)]
-        h = [[sum(pi * (1 - pi) * r[i] * r[j] for pi, r in zip(p, z)) + (lam if i == j and i else 0.0) + 1e-9
+        g = [sum(wt * (pi - y) * r[i] for pi, y, r, wt in zip(p, ys, z, ws)) + (lam * w[i] if i else 0.0)
+             for i in range(k + 1)]
+        h = [[sum(wt * pi * (1 - pi) * r[i] * r[j] for pi, r, wt in zip(p, z, ws)) + (lam if i == j and i else 0.0) + 1e-9
               for j in range(k + 1)] for i in range(k + 1)]
         step = _solve(h, g)
         w = [a - b for a, b in zip(w, step)]
@@ -358,8 +363,10 @@ def strain_limit(days: dict, d: str, rec_today: float | None, target: float | No
     if not 0 < sum(hit) < len(hit):
         return None
     xs = [[r["strain"], _start(r["rec_today"])] for r in rows]
+    age = [(_date.fromisoformat(d) - _date.fromisoformat(r["date"])).days for r in rows]
+    ws = [max(MIN_WEIGHT, 0.5 ** (a / HALF_LIFE)) for a in age]
     try:
-        f = _logistic(xs, hit)
+        f = _logistic(xs, hit, ws=ws)
     except ValueError:
         return None
     start = _start(rec_today if rec_today is not None else median(r["rec_today"] for r in rows))
@@ -376,6 +383,13 @@ def strain_limit(days: dict, d: str, rec_today: float | None, target: float | No
         if chance(s) >= ref - DROP or chance(s) >= MOST_DAYS:
             limit = s
         s += 0.5
+    fitted = limit
+    # my own proof: the last 3 weeks, strains after which I really woke up with the target.
+    # Twice is enough (once can be luck): the limit is at least the 2nd-hardest such day.
+    proof = sorted((r["strain"] for r, h, a in zip(rows, hit, age) if h and a <= RECENT), reverse=True)
+    proven = int(proof[1] * 2) / 2 if len(proof) >= 2 else None
+    if proven is not None and proven > limit:
+        limit = proven
     # honest test: on later days, is this better than always guessing my usual chance?
     brier_m, brier_0 = [], []
     for lo, hi in _folds(len(rows)):
@@ -398,7 +412,10 @@ def strain_limit(days: dict, d: str, rec_today: float | None, target: float | No
         "max_strain": limit, "target": target, "start": round(start), "days": len(rows),
         "usual_chance": round(100 * mean(hit)), "chance_easy": round(100 * ref), "easy_strain": easy,
         "chance_at_max": round(100 * chance(limit)), "top_strain": top, "no_drop_seen": at_top,
-        "chance_per_point": round(100 * per_point, 1),
+        "chance_per_point": round(100 * per_point, 1), "fitted_max_strain": fitted, "proven_strain": proven,
+        "recent_hits": [{"date": r["date"], "strain": r["strain"], "next": round(r["rec_tomorrow"])}
+                        for r, h, a in zip(rows, hit, age) if h and a <= RECENT][-8:],
+        "recent_days": sum(a <= RECENT for a in age), "half_life_days": HALF_LIFE,
         "table": [{"strain": s, "chance": round(100 * chance(s))} for s in (6, 8, 10, 12, 14, 16, 18) if s <= top + 2],
         "bands": bands,
         "test": {"days": len(brier_m), "model": round(mean(brier_m), 3) if brier_m else None,
